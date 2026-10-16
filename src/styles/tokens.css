@@ -1,0 +1,294 @@
+@import "tailwindcss";
+
+:root {
+  /* Primary - Blue (dark theme; 50-200 inverted to dark surfaces) */
+  --color-primary-50: #0C1A33;
+  --color-primary-100: #102549;
+  --color-primary-200: #163760;
+  --color-primary-300: #93C5FD;
+  --color-primary-400: #60A5FA;
+  --color-primary-500: #3B82F6;
+  --color-primary-600: #2563EB;
+  --color-primary-700: #1D4ED8;
+  --color-primary-800: #1E40AF;
+  --color-primary-900: #1E3A82;
+
+  /* Gray (dark theme: light values = surfaces/borders, dark values = text) */
+  --color-gray-50: #1A1A20;
+  --color-gray-100: #1E1E26;
+  --color-gray-200: #26262F;
+  --color-gray-300: #33333E;
+  /* Correction Phase 6 §3: gray-400 carries secondary text (captions, inactive
+     tabs, muted table cells) across the app. #6E6E77 measured 3.68:1 on the
+     panel and 3.41:1 on elevated — below WCAG AA 4.5:1 for normal text.
+     #84848E measures ~4.96:1 on panel (#131315) and ~4.58:1 on elevated
+     (#1C1D22); gray-500+ unchanged. */
+  --color-gray-400: #84848E;
+  --color-gray-500: #8B9098;
+  --color-gray-600: #A0A3AC;
+  --color-gray-700: #C4C6CD;
+  --color-gray-800: #DCDCE1;
+  --color-gray-900: #F5F5F7;
+
+  /* Green */
+  --color-green-50: #0E1F18;
+  --color-green-100: #12332A;
+  --color-green-500: #22C55E;
+  --color-green-600: #51D5A4;
+  --color-green-700: #6EE7B7;
+
+  /* Red */
+  --color-red-50: #261316;
+  --color-red-100: #33161B;
+  --color-red-500: #EF4444;
+  --color-red-600: #F87171;
+  --color-red-700: #FCA5A5;
+
+  /* Blue */
+  --color-blue-50: #101B33;
+  --color-blue-100: #16233F;
+  --color-blue-500: #3B82F6;
+  --color-blue-600: #7EA8FF;
+  --color-blue-700: #93B8FF;
+
+  /* Yellow */
+  --color-yellow-50: #26200A;
+  --color-yellow-100: #332B0D;
+  --color-yellow-500: #EAB308;
+  --color-yellow-600: #FACC15;
+
+  /* Semantic surfaces (reference: page = panel = #131315, inputs = #1C1D22) */
+  --color-panel: #131315;
+  --color-elevated: #1C1D22;
+  --color-line: #26262F;
+  /* Phase 1 §1: the sidebar has its own surface, #1C1E23, so it reads as a
+     distinct rail without changing the application background. */
+  --color-sidebar: #1C1E23;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+  --font-mono: 'SF Mono', 'Fira Code', 'Fira Mono', 'Roboto Mono', monospace;
+
+  /* Font sizes */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.875rem;
+  --text-4xl: 2.25rem;
+
+  /* Spacing */
+  --space-0: 0;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+  --space-24: 6rem;
+
+  /* Border radius */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+
+  /* Breakpoints */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+
+  /* Transitions */
+  --transition-fast: 150ms;
+  --transition-normal: 200ms;
+  --transition-slow: 300ms;
+
+  /* Z-index */
+  --z-dropdown: 10;
+  --z-sticky: 20;
+  --z-fixed: 30;
+  --z-modal: 40;
+  --z-drawer: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+}
+
+/*
+ * Light theme.
+ *
+ * The app is dark-first: the gray ramp is deliberately inverted so that
+ * `gray-50` is the page surface and `gray-900` is body text. Because every
+ * component consumes these semantic names (rather than literal colours), the
+ * light theme only needs to re-point the same variable names -- no component
+ * changes are required for the palette to flip.
+ */
+:root[data-theme='light'] {
+  /* Primary - Blue (light theme: 50-200 are light tints, 300+ carry text) */
+  --color-primary-50: #EFF6FF;
+  --color-primary-100: #DBEAFE;
+  --color-primary-200: #BFDBFE;
+  --color-primary-300: #1D4ED8;
+  --color-primary-400: #2563EB;
+  --color-primary-500: #3B82F6;
+  --color-primary-600: #2563EB;
+  --color-primary-700: #1D4ED8;
+  --color-primary-800: #1E40AF;
+  --color-primary-900: #1E3A8A;
+
+  /* Gray (light theme: low numbers = surfaces/borders, high numbers = text) */
+  --color-gray-50: #FFFFFF;
+  --color-gray-100: #FFFFFF;
+  --color-gray-200: #F4F4F5;
+  --color-gray-300: #E4E4E7;
+  /* Correction Phase 6 §3: light gray-400 also carries secondary text;
+     #A1A1AA is 2.59:1 on white. #74747C is ~4.67:1 on white. */
+  --color-gray-400: #74747C;
+  --color-gray-500: #71717A;
+  --color-gray-600: #52525B;
+  --color-gray-700: #3F3F46;
+  --color-gray-800: #27272A;
+  --color-gray-900: #09090B;
+
+  /* Green */
+  --color-green-50: #F0FDF4;
+  --color-green-100: #DCFCE7;
+  --color-green-500: #16A34A;
+  --color-green-600: #15803D;
+  --color-green-700: #166534;
+
+  /* Red */
+  --color-red-50: #FEF2F2;
+  --color-red-100: #FEE2E2;
+  --color-red-500: #DC2626;
+  --color-red-600: #B91C1C;
+  --color-red-700: #991B1B;
+
+  /* Blue */
+  --color-blue-50: #EFF6FF;
+  --color-blue-100: #DBEAFE;
+  --color-blue-500: #2563EB;
+  --color-blue-600: #1D4ED8;
+  --color-blue-700: #1E40AF;
+
+  /* Yellow */
+  --color-yellow-50: #FEFCE8;
+  --color-yellow-100: #FEF9C3;
+  --color-yellow-500: #CA8A04;
+  --color-yellow-600: #A16207;
+
+  /* Semantic surfaces */
+  --color-panel: #FFFFFF;
+  --color-elevated: #F7F7F8;
+  --color-line: #E4E4E7;
+  /* Light theme: the sidebar stays a slightly cooler tint of the page. */
+  --color-sidebar: #F4F5F7;
+
+  /* Light theme needs softer, tinted shadows than the dark defaults */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.06), 0 2px 4px -2px rgb(0 0 0 / 0.06);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.07), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+  --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.08), 0 8px 10px -6px rgb(0 0 0 / 0.05);
+}
+
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+    color: var(--color-gray-800);
+    background-color: var(--color-panel);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    color-scheme: light dark;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    color: var(--color-gray-900);
+    line-height: 1.25;
+  }
+
+  h1 { font-size: var(--text-3xl); font-weight: 700; }
+  h2 { font-size: var(--text-2xl); font-weight: 700; }
+  h3 { font-size: var(--text-xl); font-weight: 600; }
+  h4 { font-size: var(--text-lg); font-weight: 600; }
+  h5 { font-size: var(--text-base); font-weight: 600; }
+  h6 { font-size: var(--text-sm); font-weight: 600; }
+
+  p { line-height: 1.5; }
+
+  a { color: var(--color-primary-400); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  ::selection {
+    background: var(--color-primary-100);
+    color: var(--color-primary-300);
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--color-gray-300); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-gray-400); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes slideInLeft {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
