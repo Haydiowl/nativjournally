@@ -64,12 +64,12 @@ const AdminAnalytics: React.FC = () => {
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `monovies-analytics-${new Date(range.fromMs).toISOString().slice(0, 10)}-${new Date(range.toMs).toISOString().slice(0, 10)}.csv`
+      a.download = `monovise-analytics-${new Date(range.fromMs).toISOString().slice(0, 10)}-${new Date(range.toMs).toISOString().slice(0, 10)}.csv`
       a.click()
       URL.revokeObjectURL(url)
     } catch {
       // The export failed — say so instead of silently downloading nothing.
-      window.alert('Could not download the export. Check that the Monovies server is running.')
+      window.alert('Could not download the export. Check that the Monovise server is running.')
     }
   }
 
@@ -200,7 +200,7 @@ const AdminAnalytics: React.FC = () => {
                     title={configured ? 'No events in this window' : 'The module activates with real events'}
                     description={configured
                       ? 'No product events were recorded in the selected range.'
-                      : 'Open the Monovies app (or log a trade) and real events will land here — nothing is fabricated.'}
+                      : 'Open the Monovise app (or log a trade) and real events will land here — nothing is fabricated.'}
                     className="py-0"
                   />
                 </div>

@@ -28,7 +28,7 @@ const Profile: React.FC = () => {
     <div>
       <PageHeader
         title="Profile"
-        subtitle="Your Monovies account"
+        subtitle="Your Monovise account"
         actions={
           <button
             type="button"

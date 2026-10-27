@@ -115,7 +115,7 @@ const AdminAnnouncements: React.FC = () => {
         <div>
           <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-baseline">
             <p className="max-w-3xl text-sm text-gray-600 leading-relaxed">
-              Messages are delivered inside the Monovies app only, on the public <code className="text-[12px]">GET /api/announcements</code> feed.
+              Messages are delivered inside the Monovise app only, on the public <code className="text-[12px]">GET /api/announcements</code> feed.
               There is no email or push delivery, no scheduling, and no audience targeting — the audit log and the served counter are the honest ground truth (see Admin&nbsp;Panel&nbsp;§9).
             </p>
             <Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={startCompose} className="flex-none sm:ml-auto">

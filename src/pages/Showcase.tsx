@@ -52,7 +52,7 @@ const ShowcaseContent: React.FC = () => {
     <div className="mx-auto max-w-6xl">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900">Component Showcase</h1>
-        <p className="mt-1 text-sm text-gray-500">Monovies Design System — Phase 1</p>
+        <p className="mt-1 text-sm text-gray-500">Monovise Design System — Phase 1</p>
       </div>
 
       <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} variant="underline" size="md" />

@@ -18,7 +18,7 @@ const SignIn: React.FC = () => {
           draggable={false}
           className="mx-auto h-12 w-auto select-none"
         />
-        <h1 className="mt-4 text-xl font-bold text-gray-900">Monovies</h1>
+        <h1 className="mt-4 text-xl font-bold text-gray-900">Monovise</h1>
         <p className="mt-1 text-sm text-gray-500">Trading Journal</p>
         <p className="mt-6 text-sm text-gray-600">
           You&rsquo;re signed out of this local session. Your trades, portfolios,

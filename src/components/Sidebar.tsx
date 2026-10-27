@@ -309,7 +309,7 @@ const Sidebar: React.FC = () => {
               />
               {!sidebarCollapsed && (
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold text-gray-900">Monovies</span>
+                  <span className="block truncate text-sm font-semibold text-gray-900">Monovise</span>
                   <span className="block truncate text-[11px] leading-tight text-gray-500">Trading Journal</span>
                 </span>
               )}

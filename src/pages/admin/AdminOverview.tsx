@@ -83,7 +83,7 @@ const AdminOverview: React.FC = () => {
     <div data-testid="admin-overview">
       <PageHeader
         title="Admin Overview"
-        subtitle="Server-side metrics for the Monovies admin panel"
+        subtitle="Server-side metrics for the Monovise admin panel"
         actions={
           <div className="flex items-center gap-2">
             <span className="hidden text-xs text-gray-500 sm:inline">

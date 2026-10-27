@@ -52,7 +52,7 @@ const defaultSettings: AppSettings = {
 
 const defaultUser: UserProfile = {
   name: 'Alex Trader',
-  email: 'alex@monovies.com',
+  email: 'alex@monovise.com',
   role: 'Premium',
 }
 

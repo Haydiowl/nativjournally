@@ -112,7 +112,7 @@ const Preferences: React.FC = () => {
         <div className={rowClass}>
           <div>
             <p className="text-sm font-medium text-gray-900">Appearance</p>
-            <p className="mt-0.5 text-xs text-gray-500">Monovies uses the dark theme.</p>
+            <p className="mt-0.5 text-xs text-gray-500">Monovise uses the dark theme.</p>
           </div>
           <span className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-line bg-elevated px-3 py-2 text-sm font-medium text-gray-700">
             <Moon className="h-4 w-4 text-primary-400" /> Dark

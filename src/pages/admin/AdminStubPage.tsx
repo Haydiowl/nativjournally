@@ -16,7 +16,7 @@ const AdminStubPage: React.FC<{
   planned: string
 }> = ({ title, planned }) => (
   <div>
-    <PageHeader title={title} subtitle="Monovies Admin Panel" />
+    <PageHeader title={title} subtitle="Monovise Admin Panel" />
     <SectionCard title={`${title} module`} subtitle="This module has not been implemented yet.">
       <EmptyState
         title="Arrives in a later phase"

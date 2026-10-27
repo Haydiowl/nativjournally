@@ -50,7 +50,7 @@ const jsonError = async (res: Response): Promise<AdminApiError> => {
 
 const checkStartup = (e: unknown): AdminApiError =>
   e instanceof TypeError
-    ? new AdminApiError(0, 'SERVER_UNAVAILABLE', 'The Monovies server is not reachable. Start it with `node server.mjs`.')
+    ? new AdminApiError(0, 'SERVER_UNAVAILABLE', 'The Monovise server is not reachable. Start it with `node server.mjs`.')
     : e instanceof AdminApiError ? e : new AdminApiError(0, 'NETWORK', 'Unexpected network error.')
 
 /**

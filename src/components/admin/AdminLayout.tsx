@@ -45,10 +45,10 @@ const AdminLayout: React.FC = () => {
     return (
       <div className="flex min-h-screen items-center justify-center bg-panel px-4">
         <div className="w-full max-w-sm rounded-xl border border-line bg-elevated p-8 text-center shadow-sm">
-          <h1 className="text-xl font-bold text-gray-900">Monovies</h1>
+          <h1 className="text-xl font-bold text-gray-900">Monovise</h1>
           <p className="mt-1 text-sm text-gray-500">Admin Panel</p>
           <p className="mt-6 text-sm text-gray-600">
-            The Monovies server could not be reached, so the admin session cannot be verified.
+            The Monovise server could not be reached, so the admin session cannot be verified.
             Start the server (<code className="text-gray-700">node server.mjs</code>) and try again.
           </p>
           <Button

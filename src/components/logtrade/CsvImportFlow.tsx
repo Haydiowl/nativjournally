@@ -81,7 +81,7 @@ const CsvImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }> = ({ 
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'monovies-import-template.csv'
+    link.download = 'monovise-import-template.csv'
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)

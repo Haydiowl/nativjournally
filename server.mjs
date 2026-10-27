@@ -1007,7 +1007,7 @@ const attemptModel = async (model, mimeType, base64, clientSignal, prompt = EXTR
         Authorization: `Bearer ${OPENROUTER_API_KEY}`,
         'Content-Type': 'application/json',
         'HTTP-Referer': 'https://monovies.com/',
-        'X-Title': 'Monovies',
+        'X-Title': 'Monovise',
       },
       body: JSON.stringify({
         model,
@@ -1486,7 +1486,7 @@ const server = http.createServer(async (req, res) => {
       const csv = `section,label,value,extra\n${rows.map(r => r.join(',')).join('\n')}\n`
       res.writeHead(200, {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="monovies-analytics-${new Date(from).toISOString().slice(0, 10)}-${new Date(to).toISOString().slice(0, 10)}.csv"`,
+        'Content-Disposition': `attachment; filename="monovise-analytics-${new Date(from).toISOString().slice(0, 10)}-${new Date(to).toISOString().slice(0, 10)}.csv"`,
       })
       res.end(csv)
       return
@@ -2142,5 +2142,5 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   appendServerEvent('server_start')
-  console.log(`Monovies server on http://localhost:${PORT} (AI extraction ${OPENROUTER_API_KEY ? `enabled via OpenRouter [${OPENROUTER_MODEL}]` : 'disabled — set OPENROUTER_API_KEY'}${ADMIN_PASSWORD ? ', admin panel enabled' : ', admin panel disabled — set ADMIN_PASSWORD'})`)
+  console.log(`Monovise server on http://localhost:${PORT} (AI extraction ${OPENROUTER_API_KEY ? `enabled via OpenRouter [${OPENROUTER_MODEL}]` : 'disabled — set OPENROUTER_API_KEY'}${ADMIN_PASSWORD ? ', admin panel enabled' : ', admin panel disabled — set ADMIN_PASSWORD'})`)
 })
