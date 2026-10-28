@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import LandingNav from './LandingNav'
-import { useLandingReveal } from './useLandingMotion'
+import { useLandingReveal, scrollToSection } from './useLandingMotion'
+import { useLocation } from 'react-router-dom'
 import Hero from './Hero'
 import HowItWorks from './HowItWorks'
 import Showcase from './Showcase'
@@ -42,17 +43,22 @@ const LandingPage: React.FC = () => {
   }, [])
 
   // Smooth-scroll for in-page anchors rendered inside landing components
-  // (e.g. hero secondary CTA, footer quick menu) — the nav handles its own.
+  // (hero secondary CTA, footer quick menu). Nav links self-handle, so they
+  // are excluded to avoid double-scroll.
   const onClick = (e: React.MouseEvent) => {
-    const anchor = (e.target as HTMLElement).closest('a[href^="#"]:not([href="#"])')
-    if (!anchor) return
-    const el = document.getElementById(anchor.getAttribute('href')!.slice(1))
-    if (el) {
-      e.preventDefault()
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      history.replaceState(null, '', anchor.getAttribute('href')!)
-    }
+    const anchor = (e.target as HTMLElement).closest(
+      'a[href^="#"]:not([href="#"])',
+    ) as HTMLAnchorElement | null
+    if (!anchor || anchor.closest('.landing-nav')) return
+    if (scrollToSection(anchor.getAttribute('href')!)) e.preventDefault()
   }
+
+  // Route changes (e.g. returning from /privacy) always arrive at the top —
+  // browsers restore scroll only for history entries, not fresh navigations.
+  const pathname = useLocation().pathname
+  useEffect(() => {
+    if (!window.location.hash) window.scrollTo(0, 0)
+  }, [pathname])
 
   return (
     <div className="landing" onClickCapture={onClick} ref={rootRef}>

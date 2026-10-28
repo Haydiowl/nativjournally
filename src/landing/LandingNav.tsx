@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
+import { scrollToSection } from './useLandingMotion'
 
 const SECTION_LINKS = [
   { label: 'How it works', hash: '#how-it-works' },
@@ -22,15 +23,8 @@ const LandingNav: React.FC = () => {
   // Ask the landing page for a smooth scroll instead of the browser default
   // jump (hash navigation only smooth-scrolls when it is opted in per page).
   const go = (hash: string) => (e: React.MouseEvent) => {
-    const target = hash.slice(1)
-    const el = document.getElementById(target)
-    if (el) {
-      e.preventDefault()
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      el.setAttribute('tabindex', '-1')
-      el.focus({ preventScroll: true })
-      history.replaceState(null, '', hash)
-    }
+    e.preventDefault()
+    scrollToSection(hash)
     setOpen(false)
   }
 

@@ -94,3 +94,22 @@ export const useHeroDepth = () => {
   }, [])
   return ref
 }
+
+/** Live reduced-motion preference (cheap enough to read per interaction). */
+export const prefersReducedMotion = (): boolean =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * Shared smooth-scroll helper for every landing anchor interaction.
+ * Falls back to an instant jump under reduced motion; after scrolling,
+ * moves focus to the section heading so keyboard users stay in context.
+ */
+export const scrollToSection = (hash: string): boolean => {
+  const el = document.getElementById(hash.slice(1))
+  if (!el) return false
+  el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  el.setAttribute('tabindex', '-1')
+  el.focus({ preventScroll: true })
+  history.replaceState(null, '', hash)
+  return true
+}

@@ -37,7 +37,7 @@ const Hero: React.FC = () => {
 
     <div className="mt-9 flex flex-wrap items-center justify-center gap-4 landing-hero-fade" style={{ animationDelay: '270ms' }}>
       <LandingCtaPrimary to="/dashboard" glow>Get started</LandingCtaPrimary>
-      <LandingCtaGhost to="#how-it-works">Explore features</LandingCtaGhost>
+      <LandingCtaGhost to="#features">Explore features</LandingCtaGhost>
     </div>
 
     <p className="mx-auto mt-6 text-sm text-zinc-500 landing-hero-fade" style={{ animationDelay: '380ms' }}>
