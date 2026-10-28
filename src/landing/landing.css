@@ -247,3 +247,102 @@
   .landing-badge, .landing-cta-primary, .landing-cta-ghost { font-size: 15px; }
   .landing-cta-primary, .landing-cta-ghost { height: 48px; padding: 0 22px; }
 }
+
+/* ==========================================================================
+   PHASE 3 — MOTION SYSTEM
+   One reusable pattern: elements tagged [data-landing-reveal] fade up once
+   when they enter the viewport. The observer lives in useLandingReveal();
+   delay per element is tuned with --i (stagger index × 80ms).
+   Default state is visible-by-default through .landing-js scoping: the
+   hidden initial state only applies once JS has mounted the page, so a JS
+   failure or a slow observer can never leave content invisible.
+   ========================================================================== */
+
+/* Reveal initial state (only after JS mounts) */
+.landing-js [data-landing-reveal] {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity 0.55s cubic-bezier(0.22, 0.68, 0.32, 1),
+              transform 0.55s cubic-bezier(0.22, 0.68, 0.32, 1);
+  transition-delay: calc(var(--i, 0) * 80ms);
+  will-change: opacity, transform;
+}
+/* Revealed / one-time state */
+.landing-js [data-landing-reveal].landing-in {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Coupons for the hero: short coordinated entrance, all fill-mode both so the
+   page is never stuck blank if an animation stalls */
+@keyframes land-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes land-shot {
+  from { opacity: 0; transform: translateY(22px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.landing-hero-fade {
+  opacity: 0;
+  animation: land-up 0.55s cubic-bezier(0.22, 0.68, 0.32, 1) both;
+}
+.landing-hero-shot {
+  opacity: 0;
+  animation: land-shot 0.7s cubic-bezier(0.22, 0.68, 0.32, 1) 0.28s both;
+}
+
+/* Fixed nav drops in once on load; does not affect layout */
+.landing-nav { animation: land-up 0.5s ease-out both; }
+
+/* FAQ: smooth open/close via modern details interpolation. Browsers without
+   interpolate-size fall back to instant toggling — always accessible
+   (content is reachable either way). */
+@supports (interpolate-size: allow-keywords) {
+  .landing { interpolate-size: allow-keywords; }
+  .landing-faq-row details::details-content {
+    block-size: 0;
+    overflow-block: hidden;
+    transition: block-size 0.3s ease, content-visibility 0.3s ease;
+  }
+  .landing-faq-row details[open]::details-content { block-size: auto; }
+}
+
+/* Interactive restraint on cards: tiny lift + border warm-up, 200ms */
+.landing-card {
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+.landing-card-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+/* Pointer depth on the hero composition (applied by JS via --px/--py):
+   bounded to a few px of translation. Never animated by a keyframe; settled
+   with a transition so it feels damped rather than snappy. */
+.landing-hero-stage {
+  transform: translate3d(var(--px, 0px), var(--py, 0px), 0);
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.3, 1);
+  will-change: transform;
+}
+
+/* ---- Reduced motion: kill entrances, floats, parallax and card hovers;
+        keep everything fully visible. ------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero-fade,
+  .landing-hero-shot,
+  .landing-nav,
+  .landing-js [data-landing-reveal] {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .landing-faq-row details::details-content { transition: none !important; }
+  .landing-card, .landing-card-hover:hover { transform: none !important; }
+  .landing-hero-stage { transform: none !important; transition: none !important; }
+}

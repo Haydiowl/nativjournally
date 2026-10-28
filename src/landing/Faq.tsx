@@ -53,7 +53,7 @@ const Faq: React.FC = () => (
 
     <div className="mt-12 space-y-4">
       {FAQS.map((f, i) => (
-        <div key={f.q} className="landing-faq-row px-6 py-1.5" data-landing-reveal>
+        <div key={f.q} className="landing-faq-row px-6 py-1.5" data-landing-reveal style={{ '--i': i } as React.CSSProperties}>
           <details>
             <summary
               className="flex items-center gap-5 py-5"

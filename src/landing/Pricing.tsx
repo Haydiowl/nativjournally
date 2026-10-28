@@ -26,7 +26,7 @@ const Pricing: React.FC = () => (
       </p>
     </div>
 
-    <div className="landing-card mx-auto mt-12 flex max-w-3xl flex-col items-center p-8 text-center sm:p-12" data-landing-reveal>
+    <div className="landing-card mx-auto mt-12 flex max-w-3xl flex-col items-center p-8 text-center sm:p-12" data-landing-reveal style={{ '--i': 0 } as React.CSSProperties}>
       <CircleAlert className="h-8 w-8 text-amber-500" strokeWidth={1.75} aria-hidden="true" />
       <h3 className="mt-4 text-[21px] font-semibold text-zinc-100">Plan details are being finalized</h3>
       <p className="mt-2.5 max-w-md text-[15px] leading-relaxed text-zinc-400">

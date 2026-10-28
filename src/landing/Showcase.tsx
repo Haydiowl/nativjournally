@@ -21,7 +21,7 @@ const Showcase: React.FC = () => (
 
     <div className="mt-12 grid gap-5 lg:grid-cols-3">
       {/* Large card — dashboard */}
-      <article className="landing-card p-6 lg:col-span-2" data-landing-reveal>
+      <article className="landing-card p-6 lg:col-span-2 landing-card-hover" data-landing-reveal style={{ '--i': 0 } as React.CSSProperties}>
         <img
           src="/marketing/dashboard.webp"
           width={3200}
@@ -41,7 +41,7 @@ const Showcase: React.FC = () => (
       </article>
 
       {/* Honest value card in the metrics slot */}
-      <article className="landing-card flex flex-col justify-between p-7" data-landing-reveal>
+      <article className="landing-card flex flex-col justify-between p-7 landing-card-hover" data-landing-reveal style={{ '--i': 1 } as React.CSSProperties}>
         <div>
           <h3 className="landing-h2 max-w-[10ch]" style={{ fontSize: 'clamp(26px, 2.6vw, 38px)' }}>
             One journal, one process.
@@ -55,7 +55,7 @@ const Showcase: React.FC = () => (
       </article>
 
       {/* Large card — analytics */}
-      <article className="landing-card p-6 lg:col-span-2" data-landing-reveal>
+      <article className="landing-card p-6 lg:col-span-2 landing-card-hover" data-landing-reveal style={{ '--i': 2 } as React.CSSProperties}>
         <img
           src="/marketing/analytics.webp"
           width={3200}
@@ -75,7 +75,7 @@ const Showcase: React.FC = () => (
       </article>
 
       {/* Honest workflow card in the second metrics slot */}
-      <article className="landing-card flex flex-col justify-between p-7" data-landing-reveal>
+      <article className="landing-card flex flex-col justify-between p-7 landing-card-hover" data-landing-reveal style={{ '--i': 3 } as React.CSSProperties}>
         <div>
           <h3 className="landing-h2 max-w-[10ch]" style={{ fontSize: 'clamp(26px, 2.6vw, 38px)' }}>
             Patterns, surfaced.

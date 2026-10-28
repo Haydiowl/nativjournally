@@ -45,7 +45,7 @@ const HowItWorks: React.FC = () => (
 
     <ol className="mt-12 grid gap-6 md:grid-cols-3">
       {STEPS.map((s, i) => (
-        <li key={s.n} className="landing-card flex flex-col p-6" data-landing-reveal>
+        <li key={s.n} className="landing-card landing-card-hover flex flex-col p-6" data-landing-reveal style={{ '--i': i } as React.CSSProperties}>
           {/* Product visual on top of each card, preserving aspect ratio */}
           <div className="overflow-hidden rounded-xl border border-white/8">
             <img

@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import LandingNav from './LandingNav'
+import { useLandingReveal } from './useLandingMotion'
 import Hero from './Hero'
 import HowItWorks from './HowItWorks'
 import Showcase from './Showcase'
@@ -23,6 +24,11 @@ import './landing.css'
  * and theming are never affected; app routes load through App.tsx as before.
  */
 const LandingPage: React.FC = () => {
+  // Phase 3: one shared observer for all scroll reveals; the returned flag
+  // confirms reduced motion (handled visually in landing.css).
+  const rootRef = useRef<HTMLDivElement>(null)
+  useLandingReveal(rootRef)
+
   // Per-route SEO basics without touching the shared index.html semantics.
   useEffect(() => {
     document.title = 'Monovise — Journal every trade. Understand your edge.'
@@ -49,7 +55,7 @@ const LandingPage: React.FC = () => {
   }
 
   return (
-    <div className="landing" onClickCapture={onClick}>
+    <div className="landing" onClickCapture={onClick} ref={rootRef}>
       <a
         href="#hero"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-black"

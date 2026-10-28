@@ -20,7 +20,7 @@ const InAction: React.FC = () => (
     </div>
 
     <div className="mt-12 grid gap-5 lg:grid-cols-2">
-      <article className="landing-card overflow-hidden" data-landing-reveal>
+      <article className="landing-card overflow-hidden" data-landing-reveal style={{ '--i': 0 } as React.CSSProperties}>
         <div className="h-full p-6">
           {/* Desktop ratio portrait: journal + mobile drawer pair */}
           <div className="grid grid-cols-[3fr_2fr] items-end gap-4">
@@ -56,7 +56,7 @@ const InAction: React.FC = () => (
         </div>
       </article>
 
-      <article className="landing-card flex flex-col justify-between p-8 sm:p-10" data-landing-reveal>
+      <article className="landing-card flex flex-col justify-between p-8 sm:p-10" data-landing-reveal style={{ '--i': 1 } as React.CSSProperties}>
         <div>
           <p className="landing-kicker">
             <span className="landing-pill-dot" aria-hidden="true" />

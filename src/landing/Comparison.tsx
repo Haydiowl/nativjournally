@@ -36,7 +36,7 @@ const Comparison: React.FC = () => (
 
     <div className="mt-14 grid gap-0 overflow-hidden rounded-3xl border border-white/8 md:grid-cols-2" data-landing-reveal>
       {/* Fragmented column */}
-      <div className="border-b border-white/8 p-8 sm:p-10 md:border-b-0 md:border-r">
+      <div className="border-b border-white/8 p-8 sm:p-10 md:border-b-0 md:border-r" data-landing-reveal>
         <h3 className="text-[21px] font-semibold tracking-tight text-zinc-300">Fragmented notes</h3>
         <ul className="mt-7 space-y-4">
           {OTHERS.map(item => (
@@ -49,7 +49,7 @@ const Comparison: React.FC = () => (
       </div>
 
       {/* Monovise column, accented */}
-      <div className="landing-compare-ours border-t border-white/8 p-8 sm:p-10 md:border-t-0">
+      <div className="landing-compare-ours border-t border-white/8 p-8 sm:p-10 md:border-t-0" data-landing-reveal style={{ '--i': 1 } as React.CSSProperties}>
         <div className="flex items-center gap-2.5">
           <img src="/images/monovies-mark.png" alt="" aria-hidden="true" className="h-7 w-auto select-none" draggable={false} />
           <span className="text-[19px] font-semibold text-zinc-50">Monovise</span>

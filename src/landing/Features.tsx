@@ -54,8 +54,8 @@ const Features: React.FC = () => (
     </div>
 
     <ul className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      {FEATURES.map(f => (
-        <li key={f.title} className="landing-card p-7" data-landing-reveal>
+      {FEATURES.map((f, i) => (
+        <li key={f.title} className="landing-card landing-card-hover p-7" data-landing-reveal style={{ '--i': i } as React.CSSProperties}>
           <span className="landing-icon-tile" aria-hidden="true">
             <f.icon className="h-6 w-6" strokeWidth={1.9} />
           </span>
