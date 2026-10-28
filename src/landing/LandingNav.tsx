@@ -64,7 +64,7 @@ const LandingNav: React.FC = () => {
         </Link>
 
         {/* Desktop links */}
-        <ul className="hidden items-center gap-9 md:flex">
+        <ul className="hidden items-center gap-9 lg:flex">
           {SECTION_LINKS.map(l => (
             <li key={l.hash}>
               <a
@@ -78,7 +78,7 @@ const LandingNav: React.FC = () => {
           ))}
         </ul>
 
-        <div className="hidden items-center gap-3 md:flex">
+        <div className="hidden items-center gap-3 lg:flex">
           <Link
             to="/signin"
             className="landing-pill !h-11 !px-5 !text-[15px] hover:!bg-white/10 transition-colors"
@@ -101,7 +101,7 @@ const LandingNav: React.FC = () => {
           aria-expanded={open}
           aria-controls="landing-mobile-menu"
           onClick={() => setOpen(o => !o)}
-          className="flex h-11 w-11 items-center justify-center rounded-full border border-white/12 bg-white/5 text-zinc-100 hover:bg-white/10 md:hidden"
+          className="flex h-11 w-11 items-center justify-center rounded-full border border-white/12 bg-white/5 text-zinc-100 hover:bg-white/10 lg:hidden"
         >
           {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
         </button>
@@ -111,7 +111,7 @@ const LandingNav: React.FC = () => {
       {open && (
         <div
           id="landing-mobile-menu"
-          className="border-t border-white/8 bg-[#0B0B0E]/95 px-5 pb-6 pt-3 md:hidden"
+          className="border-t border-white/8 bg-[#0B0B0E]/95 px-5 pb-6 pt-3 lg:hidden"
         >
           <ul className="flex flex-col">
             {SECTION_LINKS.map(l => (

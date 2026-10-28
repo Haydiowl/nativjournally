@@ -174,6 +174,8 @@
   letter-spacing: -0.03em;
   font-weight: 600;
   color: #FAFAFA;
+  /* keeps short-line phrases reading well when the 40px clamp runs on 375px */
+  text-wrap: balance;
 }
 .landing-h2 {
   font-size: clamp(32px, 4.2vw, 54px);
@@ -315,10 +317,31 @@
     border-color 0.2s ease,
     background 0.2s ease;
 }
-.landing-card-hover:hover {
-  transform: translateY(-3px);
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.045);
+
+/*@media (pointer: coarse) — touch devices: no sticky hover, bigger hit areas. */
+@media (hover: none) and (pointer: coarse) {
+  .landing-card, .landing-card-hover {
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+  .landing-card-hover:hover { transform: none; }
+
+  /* Comfortable touch hit areas without changing visual layout:
+     pad the link, then cancel the extra box with matching negative margin. */
+  .landing a,
+  .landing button,
+  .landing summary {
+    padding: 14px;
+    margin: -14px;
+  }
+}
+
+/* Keyboard focus is always visible on any landing link/control */
+.landing a:focus-visible,
+.landing summary:focus-visible,
+.landing button:focus-visible {
+  outline: 2px solid #60A5FA;
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
 /* Pointer depth on the hero composition (applied by JS via --px/--py):
