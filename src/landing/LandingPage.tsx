@@ -9,6 +9,8 @@ import Features from './Features'
 import Comparison from './Comparison'
 import InAction from './InAction'
 import Pricing from './Pricing'
+import Testimonials from './Testimonials'
+import TrustStrip from './TrustStrip'
 import Faq from './Faq'
 import ClosingCta from './ClosingCta'
 import Footer from './Footer'
@@ -76,7 +78,9 @@ const LandingPage: React.FC = () => {
         <Features />
         <Comparison />
         <InAction />
+        <Testimonials />
         <Pricing />
+        <TrustStrip />
         <Faq />
         <ClosingCta />
       </main>

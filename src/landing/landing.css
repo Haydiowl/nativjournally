@@ -289,9 +289,228 @@
   opacity: 0;
   animation: land-up 0.55s cubic-bezier(0.22, 0.68, 0.32, 1) both;
 }
-.landing-hero-shot {
+
+/* ---- Hero product composition ------------------------------------------
+   Frameless layered build: glow behind, two tilted support screenshots
+   peeking past the primary dashboard, one KPI card floating in front.
+   Each layer's natural transform is its final resting pose, so removing
+   the animation (reduced motion, stalls) still leaves a coherent image. */
+.landing-hero-glow {
+  position: absolute;
+  inset: -34% 0 auto;
+  height: 120%;
+  pointer-events: none;
+  z-index: 0;
+}
+.landing-hero-glow i {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(48px);
+}
+/* Tight core directly above the dashboard, strongest */
+.landing-glow-core {
+  left: 24%;
+  top: -12%;
+  width: 52%;
+  height: 46%;
+  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.44), rgba(37, 99, 235, 0) 78%);
+}
+/* Mid halo spreading across the composition */
+.landing-glow-mid {
+  left: 8%;
+  top: -4%;
+  width: 84%;
+  height: 72%;
+  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.24), rgba(37, 99, 235, 0) 80%);
+  filter: blur(64px);
+}
+/* Wide, very faint wash blending into the page background */
+.landing-glow-wide {
+  left: -8%;
+  top: -14%;
+  width: 116%;
+  height: 110%;
+  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.10), rgba(37, 99, 235, 0) 82%);
+  filter: blur(90px);
+}
+
+/* Support layers: resting tilt set by the class, entrance animates to it */
+.landing-hero-side-r {
+  transform: rotate(4deg);
   opacity: 0;
-  animation: land-shot 0.7s cubic-bezier(0.22, 0.68, 0.32, 1) 0.28s both;
+  animation: land-side-r 0.85s cubic-bezier(0.22, 0.68, 0.32, 1) 0.42s both;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 30px 70px -28px rgba(0, 0, 0, 0.8);
+}
+.landing-hero-side-l {
+  transform: rotate(-4deg);
+  opacity: 0;
+  animation: land-side-l 0.85s cubic-bezier(0.22, 0.68, 0.32, 1) 0.48s both;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: 0 30px 70px -28px rgba(0, 0, 0, 0.8);
+}
+@keyframes land-side-r {
+  from { opacity: 0; transform: rotate(11deg) scale(1.05); }
+  to { opacity: 1; transform: rotate(4deg); }
+}
+@keyframes land-side-l {
+  from { opacity: 0; transform: rotate(-11deg) scale(1.05); }
+  to { opacity: 1; transform: rotate(-4deg); }
+}
+
+/* Primary dashboard: starts slightly tilted and scales down into place */
+.landing-hero-main {
+  opacity: 0;
+  animation: land-hero-main 0.85s cubic-bezier(0.22, 0.68, 0.32, 1) 0.3s both;
+  transform-origin: 50% 115%;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 40px 110px -30px rgba(0, 0, 0, 0.75),
+    0 0 80px -18px rgba(37, 99, 235, 0.22);
+}
+@keyframes land-hero-main {
+  from {
+    opacity: 0;
+    transform: perspective(1400px) rotateX(9deg) translateY(30px) scale(1.025);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Foreground KPI quad: settles from a wider tilt */
+.landing-hero-float {
+  transform: rotate(-4deg);
+  opacity: 0;
+  animation: land-float 0.8s cubic-bezier(0.22, 0.68, 0.32, 1) 0.62s both;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 28px 34px 80px -30px rgba(0, 0, 0, 0.8);
+}
+@keyframes land-float {
+  from { opacity: 0; transform: rotate(-10deg) translateY(26px); }
+  to { opacity: 1; transform: rotate(-4deg) translateY(0); }
+}
+
+/* Under width thresholds the tilt layers simplify instead of clipping:
+   below lg the main dashboard and KPI float still read as a composition,
+   and below sm the float widens for legibility */
+@media (max-width: 1199px) {
+  .landing-hero-side-r, .landing-hero-side-l { display: none; }
+}
+@media (max-width: 640px) {
+  .landing-hero-main { width: 100%; }
+  .landing-hero-float { width: 38%; }
+}
+
+/* ---- Testimonials: two continuous tracks, opposite directions ---------- */
+.landing-testi-track {
+  position: relative;
+  overflow: hidden;
+  /* edge fades dissolve cards into the background — no hard gaps */
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+.landing-testi-inner {
+  display: flex;
+  width: max-content;
+  gap: 20px;
+  animation: land-marquee 64s linear infinite;
+}
+.landing-testi-track[data-reverse] .landing-testi-inner {
+  animation: land-marquee-rev 64s linear infinite;
+}
+.landing-testi-track:hover .landing-testi-inner { animation-play-state: paused; }
+@keyframes land-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes land-marquee-rev {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+.landing-testi-card {
+  width: 340px;
+  padding: 22px 24px 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.028);
+  box-shadow: 0 18px 44px -26px rgba(0, 0, 0, 0.7);
+  flex: none;
+}
+.landing-testi-quote-mark {
+  font-size: 44px;
+  line-height: 0.6;
+  height: 20px;
+  display: block;
+  color: #60A5FA;
+  opacity: 0.75;
+}
+
+/* ---- Trust strip ticker: mirrored treatment, slower, quieter ------------ */
+.landing-ticker-stack {
+  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  overflow: hidden;
+}
+.landing-ticker-inner {
+  display: flex;
+  width: max-content;
+  gap: 14px;
+  animation: land-marquee 44s linear infinite;
+}
+.landing-ticker-track[data-offset] .landing-ticker-inner {
+  animation: land-marquee-rev 44s linear infinite;
+}
+.landing-ticker-track:hover .landing-ticker-inner { animation-play-state: paused; }
+.landing-ticker-item {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
+  color: #9BA0AA;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---- Pricing cards ------------------------------------------------------ */
+.landing-plan-price {
+  font-size: 44px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: #FAFAFA;
+  line-height: 1;
+}
+.landing-card-featured {
+  border-color: rgba(59, 130, 246, 0.4);
+  box-shadow:
+    0 24px 70px -34px rgba(37, 99, 235, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background:
+    linear-gradient(180deg, rgba(37, 99, 235, 0.07), rgba(37, 99, 235, 0.015)),
+    rgba(255, 255, 255, 0.025);
+}
+
+/* ---- Eyebrow labels: restrained glow only on the accent text ------------ */
+.landing-kicker {
+  text-shadow: 0 0 24px rgba(37, 99, 235, 0.35);
+}
+
+/* ---- Icon tiles: slightly stronger fill + inner light on the feature set. */
+.landing-icon-tile {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 8px 22px -14px rgba(37, 99, 235, 0.55);
 }
 
 /* Fixed nav drops in once on load; does not affect layout */
@@ -357,7 +576,10 @@
         keep everything fully visible. ------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
   .landing-hero-fade,
-  .landing-hero-shot,
+  .landing-hero-side-r,
+  .landing-hero-side-l,
+  .landing-hero-main,
+  .landing-hero-float,
   .landing-nav,
   .landing-js [data-landing-reveal] {
     animation: none !important;
@@ -365,7 +587,12 @@
     transform: none !important;
     transition: none !important;
   }
+  .landing-hero-glow { transition: none !important; }
   .landing-faq-row details::details-content { transition: none !important; }
   .landing-card, .landing-card-hover:hover { transform: none !important; }
   .landing-hero-stage { transform: none !important; transition: none !important; }
+  /* Continuous marquees still deliver their content: motion off, native
+     horizontal scrolling on. */
+  .landing-testi-inner, .landing-ticker-inner { animation: none !important; }
+  .landing-testi-track, .landing-ticker-stack { overflow-x: auto; scrollbar-width: none; }
 }
