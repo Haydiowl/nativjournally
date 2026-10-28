@@ -254,7 +254,7 @@ const AdminSidebar: React.FC = () => {
             >
               {menuItem('Open trading app', Monitor, () => {
                 setMenuOpen(false)
-                navigate('/')
+                navigate('/dashboard')
               })}
               {menuItem(signingOut ? 'Signing out…' : 'Sign out', LogOut, handleAdminSignOut, true)}
             </div>

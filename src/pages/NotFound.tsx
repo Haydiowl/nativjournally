@@ -11,7 +11,7 @@ const NotFound: React.FC = () => {
         icon={<MapPinOff className="h-8 w-8" />}
         title="Page not found"
         description="The page you're looking for doesn't exist or was moved."
-        action={{ label: 'Back to Dashboard', onClick: () => navigate('/') }}
+        action={{ label: 'Back to Dashboard', onClick: () => navigate('/dashboard') }}
       />
     </div>
   )

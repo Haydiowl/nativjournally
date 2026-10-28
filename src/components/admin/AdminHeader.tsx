@@ -54,7 +54,7 @@ const AdminHeader: React.FC = () => {
 
         <nav aria-label="Admin breadcrumb" className="flex min-w-0 items-center gap-2 text-sm">
           <Link
-            to="/"
+            to="/dashboard"
             onClick={() => setMobileMenuOpen(false)}
             className="shrink-0 rounded text-gray-500 transition-colors hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             title="Back to the trading app"

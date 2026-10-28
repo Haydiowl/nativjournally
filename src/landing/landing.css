@@ -1,0 +1,249 @@
+/* ============================================================================
+   Monovise marketing landing styles.
+   Scoped: every rule applies only inside `.landing` or the marketing pages
+   (privacy/terms/legal). The authenticated app (bg-panel shell, components/ui)
+   renders outside any `.landing` ancestor and is never affected.
+   Palette: near-black stage with primary-600 (#2563EB) accents — the app's
+   primary — instead of adopting the reference's green.
+   ========================================================================= */
+
+/* Imports for Tailwind integration */
+.landing { isolation: isolate; }
+
+.landing section[id] {
+  /* Anchored navigation must clear the fixed header */
+  scroll-margin-top: 96px;
+}
+
+/* Full-page shell */
+.landing {
+  background:
+    radial-gradient(1200px 600px at 50% -220px, rgba(37, 99, 235, 0.18), transparent 60%),
+    #08080A;
+  color: #F4F4F5;
+  min-height: 100vh;
+  overflow-x: clip;
+}
+
+.landing-legal {
+  background: radial-gradient(1000px 500px at 50% -180px, rgba(37, 99, 235, 0.14), transparent 60%), #08080A;
+  color: #F4F4F5;
+  min-height: 100vh;
+}
+
+/* Fixed frosted nav */
+.landing-nav {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 50;
+  background: rgba(8, 8, 10, 0.72);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Solid surface cards */
+.landing-card {
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 20px;
+}
+
+/* Icon tile used in the features grid (reference: dark rounded square) */
+.landing-icon-tile {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.22), rgba(37, 99, 235, 0.10));
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  color: #60A5FA;
+}
+
+/* Glowing primary pill CTA (reference: glow under the hero button) */
+.landing-cta-glow {
+  position: relative;
+}
+.landing-cta-glow::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: inherit;
+  background: rgba(37, 99, 235, 0.45);
+  filter: blur(22px);
+  z-index: -1;
+  pointer-events: none;
+}
+
+/* Primary and ghost CTA pills */
+.landing-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 26px;
+  border-radius: 999px;
+  background: var(--color-primary-600);
+  color: #FFFFFF;
+  font-weight: 600;
+  font-size: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.22) inset;
+  transition: filter 0.2s ease, transform 0.2s ease;
+}
+.landing-cta-primary:hover { filter: brightness(1.12); text-decoration: none; }
+.landing-cta-primary:active { transform: translateY(1px); }
+.landing-cta-primary:focus-visible {
+  outline: 2px solid #60A5FA;
+  outline-offset: 3px;
+}
+
+.landing-cta-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #F4F4F5;
+  font-weight: 600;
+  font-size: 17px;
+  transition: background 0.2s ease;
+}
+.landing-cta-ghost:hover { background: rgba(255, 255, 255, 0.09); text-decoration: none; }
+.landing-cta-ghost:focus-visible { outline: 2px solid #60A5FA; outline-offset: 3px; }
+
+/* Text-style links with arrow (e.g. "Explore features ↗") */
+.landing-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #F4F4F5;
+  font-weight: 600;
+  font-size: 16px;
+  transition: color 0.2s ease;
+}
+.landing-link:hover { color: #93B4FF; text-decoration: none; }
+.landing-link:focus-visible { outline: 2px solid #60A5FA; outline-offset: 3px; border-radius: 6px; }
+
+/* Step / eyebrow pills ("• Step 1") */
+.landing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.04);
+  color: #C9CDD6;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.landing-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #60A5FA;
+}
+
+/* Hero badge */
+.landing-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 99, 235, 0.45);
+  background: rgba(37, 99, 235, 0.13);
+  color: #C7DCFF;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Big display headings — tighter line-height + optical tracking like the ref */
+.landing-h1 {
+  font-size: clamp(40px, 6.4vw, 76px);
+  line-height: 1.03;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  color: #FAFAFA;
+}
+.landing-h2 {
+  font-size: clamp(32px, 4.2vw, 54px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-weight: 600;
+  color: #FAFAFA;
+}
+
+.landing-subcopy {
+  font-size: clamp(16px, 1.5vw, 19px);
+  line-height: 1.6;
+  color: #A7ABB3;
+}
+
+.landing-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #60A5FA;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+/* Product windows inside showcase cards */
+.landing-shot {
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.65);
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* FAQ row */
+.landing-faq-row {
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.026);
+}
+.landing-faq-row details > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.landing-faq-row details > summary::-webkit-details-marker { display: none; }
+.landing-faq-row details > summary:focus-visible {
+  outline: 2px solid #60A5FA;
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+.landing-faq-row details[open] .landing-faq-chevron { transform: rotate(45deg); }
+.landing-faq-chevron { transition: transform 0.2s ease; }
+
+/* Comparison table card */
+.landing-compare-ours {
+  border-radius: 18px;
+  border: 1px solid rgba(37, 99, 235, 0.5);
+  background: rgba(37, 99, 235, 0.10);
+}
+
+/* Footer */
+.landing-footer { border-top: 1px solid rgba(255, 255, 255, 0.07); }
+
+.landing-footer a { transition: color 0.2s ease; }
+.landing-footer a:hover { color: #FAFAFA; text-decoration: none; }
+.landing-footer a:focus-visible { outline: 2px solid #60A5FA; outline-offset: 3px; border-radius: 4px; }
+
+/* Small screens: dial the fixed bg since glow is subtle enough */
+@media (max-width: 640px) {
+  .landing-badge, .landing-cta-primary, .landing-cta-ghost { font-size: 15px; }
+  .landing-cta-primary, .landing-cta-ghost { height: 48px; padding: 0 22px; }
+}

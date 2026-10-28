@@ -21,7 +21,7 @@ const AlertsComingSoon: React.FC = () => {
           icon={<Bell className="h-8 w-8" />}
           title="Coming soon"
           description="Price alerts are being reworked and aren't available right now. Your saved alerts are still stored on this device."
-          action={{ label: 'Back to Dashboard', onClick: () => navigate('/') }}
+          action={{ label: 'Back to Dashboard', onClick: () => navigate('/dashboard') }}
         />
       </div>
     </div>

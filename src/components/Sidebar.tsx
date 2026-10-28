@@ -40,7 +40,7 @@ type NavItem = { to: string; icon: React.ElementType; label: string; comingSoon?
  * - The user profile block is pinned to the bottom of the expanded sidebar.
  */
 const mainNavItems: NavItem[] = [
-  { to: '/', icon: Monitor, label: 'Dashboard' },
+  { to: '/dashboard', icon: Monitor, label: 'Dashboard' },
   { to: '/journal', icon: BookOpen, label: 'Journal' },
   { to: '/calendar', icon: Calendar, label: 'Calendar' },
   { to: '/trade-logs', icon: Table2, label: 'Trade Logs' },

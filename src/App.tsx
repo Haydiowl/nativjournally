@@ -4,8 +4,10 @@ import Layout from './components/Layout'
 import ToastProvider from './components/ui/Toast'
 import { Spinner } from './components/ui/Loading'
 import { getSession, subscribeSession } from './lib/session'
+import LandingPage from './landing/LandingPage'
+const SignInRoute = lazy(() => import('./landing/SignInRoute').then(m => ({ default: m.SignInRoute })))
+import { PrivacyPage, TermsPage } from './landing/LegalPages'
 
-const SignIn = lazy(() => import('./pages/SignIn'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Journal = lazy(() => import('./pages/Journal'))
 const AddTrade = lazy(() => import('./pages/AddTrade'))
@@ -47,16 +49,29 @@ const RouteFallback: React.FC = () => (
 )
 
 const App: React.FC = () => {
-  // Correction Phase 1 §1: signed-out sessions never render the app shell or
-  // any protected route; the local data itself is left untouched.
+  // Correction Phase 1 §1 (kept): signed-out sessions never render the app
+  // shell or any protected route; the local data itself is left untouched.
   const session = useSyncExternalStore(subscribeSession, getSession)
+  // D2 routing plan: public routes render first and bypass the session gate,
+  // so a signed-out visitor can still see the landing page and its routes.
+  // Every authenticated route below is unchanged in behaviour; only the app
+  // index moved from `/` to `/dashboard`.
   if (session === 'signedout') {
     return (
-      <ToastProvider>
-        <Suspense fallback={<RouteFallback />}>
-          <SignIn />
-        </Suspense>
-      </ToastProvider>
+      <BrowserRouter>
+        <ToastProvider>
+          <Suspense fallback={<RouteFallback />}>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/signin" element={<SignInRoute />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              {/* Signed-out deep link into the app: the gate screen */}
+              <Route path="*" element={<SignInRoute />} />
+            </Routes>
+          </Suspense>
+        </ToastProvider>
+      </BrowserRouter>
     )
   }
   return (
@@ -64,8 +79,18 @@ const App: React.FC = () => {
       <ToastProvider>
         <Suspense fallback={<RouteFallback />}>
           <Routes>
+          {/* Public routes (D2): landing, sign-in page, legal pages. Ranked
+              above the Layout wildcard for their exact paths, so `/`,
+              /privacy and /terms never fall through to the app shell. */}
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/signin" element={<SignInRoute />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
           <Route path="/" element={<Layout />}>
-            <Route index element={<Dashboard />} />
+            {/* App index moved from `/` to /dashboard (D2); `/` is now the
+                public landing page, so the app's own index is not used —
+                signed-in hits on `/` rank the landing route above this. */}
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="journal" element={<Journal />} />
             <Route path="trade-logs" element={<TradeLogs />} />
             <Route path="add-trade" element={<AddTrade />} />

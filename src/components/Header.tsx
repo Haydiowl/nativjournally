@@ -25,7 +25,7 @@ const Header: React.FC = () => {
 
   // Breadcrumb label for the active route (reference top bar pattern).
   const PAGE_LABELS: Record<string, string> = {
-    '/': 'Dashboard',
+    '/dashboard': 'Dashboard',
     '/journal': 'Journal',
     '/trade-logs': 'Trade Logs',
     '/calendar': 'Calendar',
@@ -40,7 +40,7 @@ const Header: React.FC = () => {
   }
   const currentPageLabel = PAGE_LABELS[location.pathname] ?? 'Dashboard'
   // The application's canonical dashboard route.
-  const DASHBOARD_ROUTE = '/'
+  const DASHBOARD_ROUTE = '/dashboard'
   const isDashboard = location.pathname === DASHBOARD_ROUTE
 
   useEffect(() => {
