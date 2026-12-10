@@ -32,11 +32,13 @@ export const TRADING_ABBREVIATIONS: Record<string, string> = {
 
 export const TRADING_TERMS = [
   'buy', 'sell', 'long', 'short', 'entry', 'entry criteria', 'exit', 'stop loss', 'take profit',
-  'risk management', 'position sizing', 'lot size', 'drawdown', 'win rate',
+  'risk management', 'position', 'position sizing', 'lot size', 'drawdown', 'win rate',
   'risk to reward ratio', 'support', 'resistance', 'liquidity', 'market structure',
-  'order block', 'fair value gap', 'breakout', 'retest', 'supply', 'demand',
-  'bullish', 'bearish', 'trading session', 'correlation', 'impulse', 'overtrading',
-  'consistently profitable',
+  'order block', 'fair value gap', 'break of structure', 'swing failure pattern',
+  'breakout', 'retest', 'supply', 'demand', 'bullish', 'bearish', 'trading session',
+  'correlation', 'impulse', 'overtrading', 'consistently profitable',
+  'losing trade', 'winning trade', 'emotional trading', 'revenge trading',
+  'trading discipline', 'fear of missing out',
 ] as const
 
 /**
@@ -63,6 +65,17 @@ export const SPOKEN_PAIR_FORMS: ReadonlyArray<{ phrase: string; pair: string }> 
   { phrase: 'kiwi dollar', pair: 'NZDUSD' },
   { phrase: 'gold dollar', pair: 'XAUUSD' },
   { phrase: 'silver dollar', pair: 'XAGUSD' },
+]
+
+/**
+ * Narrow, context-gated corrections for well-known phrases that speech-to-text
+ * routinely mangles. Never applied outside trading context and never extended
+ * to unfamiliar words. Longest phrases are matched first.
+ */
+export const SPOKEN_CORRECTION_PHRASES: ReadonlyArray<{ from: string; to: string }> = [
+  { from: 'beating field of missing out', to: 'battling the fear of missing out (FOMO)' },
+  { from: 'beating fear of missing out', to: 'battling the fear of missing out (FOMO)' },
+  { from: 'field of missing out', to: 'fear of missing out' },
 ]
 
 const PAIR_SET = new Set<string>(CURRENCY_PAIRS)
@@ -107,8 +120,8 @@ const SPOKEN_SYMBOL_RE = new RegExp(
 /** Terms that make a phrase reading as a currency pair plausible. */
 const PAIR_CONTEXT_TERMS = [
   'pair', 'pairs', 'correlated', 'correlation', 'forex', 'fx', 'market',
-  'trade', 'traded', 'trading', 'currency', 'currencies',
-  'entry', 'exit', 'stop loss', 'take profit', 'profit', 'loss', 'price', 'chart',
+  'trade', 'trades', 'traded', 'trading', 'currency', 'currencies',
+  'entry', 'exit', 'stop loss', 'take profit', 'profit', 'loss', 'losses', 'losing', 'price', 'chart',
 ]
 
 const SPOKEN_PAIR_PATTERN = [...SPOKEN_PAIR_FORMS]
@@ -117,6 +130,16 @@ const SPOKEN_PAIR_PATTERN = [...SPOKEN_PAIR_FORMS]
   .join('|')
 const SPOKEN_PAIR_RE = new RegExp(`\\b(?:${SPOKEN_PAIR_PATTERN})\\b`, 'gi')
 const SPOKEN_PAIR_BY_PHRASE = new Map(SPOKEN_PAIR_FORMS.map(form => [form.phrase.toLowerCase(), form.pair]))
+
+const CORRECTION_PATTERN = [...SPOKEN_CORRECTION_PHRASES]
+  .sort((a, b) => b.from.length - a.from.length)
+  .map(entry => entry.from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('|')
+const CORRECTION_RE = new RegExp(`\\b(?:${CORRECTION_PATTERN})\\b`, 'gi')
+const CORRECTION_BY_PHRASE = new Map(SPOKEN_CORRECTION_PHRASES.map(entry => [entry.from.toLowerCase(), entry.to]))
+
+/** A supported base currency followed by misheard "gpy"/"g p y" in trade context. */
+const MALFORMED_YEN_RE = /\b(EUR|GBP|USD|AUD|NZD|CAD|CHF)[\s.\-]+g(?:[\s.\-]*)p(?:[\s.\-]*)y\b/gi
 
 /** A spoken phrase becomes a symbol only near explicit pair/trading language. */
 const nearPairContext = (text: string, index: number, length: number): boolean => {
@@ -144,6 +167,16 @@ export const normalizeTradingTerms = (text: string): string => {
     })
   }
 
+  // Misheard yen leg: "GBP gpy" → GBPJPY, only with a supported base and
+  // explicit pair/trade context nearby (never a similarity-only guess).
+  if (trading) {
+    out = out.replace(MALFORMED_YEN_RE, (match, base: string, offset: number) => {
+      const pair = `${base.toUpperCase()}JPY`
+      if (!PAIR_SET.has(pair) || !nearPairContext(out, offset, match.length)) return match
+      return pair
+    })
+  }
+
   // Spoken/exact pair spellings → canonical uppercase symbols.
   out = out.replace(EXACT_PAIR_RE, (match) => {
     const symbol = match.replace(/[\s.\-]/g, '').toUpperCase()
@@ -162,6 +195,15 @@ export const normalizeTradingTerms = (text: string): string => {
     out = out.replace(/\bfear of missing out\b/gi, 'FOMO')
     out = out.replace(/\bchange of character\b/gi, 'CHOCH')
     out = out.replace(/\bfair value gap\b/gi, 'FVG')
+
+    // Well-known mangled phrases, corrected only in trading context and after
+    // the abbreviation expansions so "fear of missing out" stays readable.
+    out = out.replace(CORRECTION_RE, (match, offset: number) => {
+      const replacement = CORRECTION_BY_PHRASE.get(match.toLowerCase())
+      if (!replacement) return match
+      // These phrases are unambiguous domain idiom; no extra pair context needed.
+      return replacement
+    })
   }
 
   // R:R is a ratio notation, never a currency pair.
@@ -174,6 +216,7 @@ export const TRANSCRIPTION_PROMPT = [
   'Private trading journal voice note in conversational English, including Nigerian English pronunciation. The speaker discusses trades, entry criteria, stop loss, take profit, risk management, correlation, BOS, SFP, FOMO and market structure.',
   `Symbols are spoken letter by letter ("C A D J P Y" = CADJPY) or by name: ${SPOKEN_PAIR_FORMS.slice(0, 8).map(form => `"${form.phrase}" = ${form.pair}`).join('; ')}.`,
   `Supported symbols: ${CURRENCY_PAIRS.join(', ')}. Correlated pairs such as CADJPY and USDJPY are often mentioned together.`,
+  'Common recognition errors in this domain: in trade context "GBP gpy" means GBPJPY and "field of missing out" means "fear of missing out" (FOMO). Use the surrounding conversation, do not guess from similarity alone.',
   'Transcribe only words actually spoken. Preserve natural speech, filler words, repetition, numbers, prices, percentages and trade direction. Do not correct grammar or insert unspoken trading terms.',
 ].join(' ')
 
@@ -184,9 +227,19 @@ const KEYWORD_SPOKEN_FORMS = [
   'US dollar Swiss franc', 'US dollar Canadian dollar', 'British pound yen',
 ]
 
+/** Curated high-value terms; the full dictionary remains in TRADING_TERMS. */
+const KEYWORD_TERMS = [
+  'stop loss', 'take profit', 'entry', 'entry criteria', 'exit', 'risk management',
+  'position', 'position sizing', 'lot size', 'support', 'resistance', 'liquidity',
+  'market structure', 'order block', 'fair value gap', 'break of structure',
+  'swing failure pattern', 'breakout', 'retest', 'fear of missing out',
+  'emotional trading', 'revenge trading', 'overtrading', 'trading discipline',
+  'losing trade', 'winning trade', 'correlation', 'consistently profitable',
+]
+
 export const TRANSCRIPTION_KEYWORDS: string[] = [
   ...CURRENCY_PAIRS,
   ...KEYWORD_SPOKEN_FORMS,
   'FOMO', 'BOS', 'CHOCH', 'SFP', 'FVG', 'R:R',
-  ...TRADING_TERMS,
+  ...KEYWORD_TERMS,
 ].slice(0, 80)

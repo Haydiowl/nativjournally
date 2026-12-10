@@ -6,8 +6,8 @@ import { createVoiceTiming, makeTimingSink, type VoiceTimingSink } from './voice
  * Voice cleanup integration.
  *
  * Sends the raw speech transcript to the `cleanup-transcript` Supabase Edge
- * Function and returns the cleaned text. Falls back to the raw transcript when
- * the function errors, times out, is unconfigured, or returns no cleaned text.
+ * Function. On any failure it returns the raw transcript AND reports the
+ * fallback so the UI never presents an uncleaned transcript as fully refined.
  */
 export const VOICE_CLEANUP_FUNCTION_NAME = 'cleanup-transcript'
 export const VOICE_CLEANUP_TIMEOUT_MS = 30_000
@@ -17,15 +17,22 @@ export interface CleanupOptions {
   onTiming?: VoiceTimingSink
 }
 
-export const cleanupTranscript = async (
+export interface CleanupResult {
+  text: string
+  /** True when no successful AI cleanup response was used. */
+  fallback: boolean
+  errorCode?: string
+}
+
+export const cleanupTranscriptDetailed = async (
   transcript: string,
   supabase?: SupabaseClient,
   options: CleanupOptions = {},
-): Promise<string> => {
+): Promise<CleanupResult> => {
   const timing = createVoiceTiming()
   const emit = makeTimingSink(options.onTiming)
   const trimmed = (transcript || '').trim()
-  if (!trimmed) return transcript
+  if (!trimmed) return { text: transcript, fallback: true, errorCode: 'empty_transcript' }
 
   const timeoutMs = options.timeoutMs ?? VOICE_CLEANUP_TIMEOUT_MS
   try {
@@ -34,16 +41,30 @@ export const cleanupTranscript = async (
       body: { transcript: trimmed },
       timeout: timeoutMs,
     })
-    if (error || !data?.cleaned_text) {
-      emit(timing.mark('request', 'error', (error as { status?: number })?.status ? 'invoke_error' : 'no_cleaned_text'))
-      return trimmed
+    if (error) {
+      const status = (error as { status?: number })?.status
+      const code = status ? `invoke_error_${status}` : 'invoke_error'
+      emit(timing.mark('request', 'error', code))
+      return { text: trimmed, fallback: true, errorCode: code }
     }
-    const cleaned = typeof data.cleaned_text === 'string' ? data.cleaned_text.trim() : ''
-    emit(timing.mark('request'))
-    return cleaned || trimmed
+
+    const payload = data as { cleaned_text?: string; fallback?: boolean; error?: string } | null
+    const cleaned = typeof payload?.cleaned_text === 'string' ? payload.cleaned_text.trim() : ''
+    const serverFallback = Boolean(payload?.fallback) || typeof payload?.error === 'string'
+    const errorCode = typeof payload?.error === 'string' ? payload.error : serverFallback ? 'provider_fallback' : undefined
+    const fallback = serverFallback || !cleaned
+    emit(timing.mark('request', fallback ? 'error' : 'ok', fallback ? errorCode || 'no_cleaned_text' : undefined))
+    return { text: cleaned || trimmed, fallback, ...(fallback ? { errorCode: errorCode || 'no_cleaned_text' } : {}) }
   } catch (e) {
     const code = timing.elapsedMs() >= timeoutMs - 50 ? 'cleanup_timeout' : 'cleanup_unavailable'
     emit(timing.mark('request', 'error', code))
-    return trimmed
+    return { text: trimmed, fallback: true, errorCode: code }
   }
 }
+
+/** Backwards-compatible string API — callers that only need text keep working. */
+export const cleanupTranscript = async (
+  transcript: string,
+  supabase?: SupabaseClient,
+  options: CleanupOptions = {},
+): Promise<string> => (await cleanupTranscriptDetailed(transcript, supabase, options)).text

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Mic, Square, Loader2, Check, X } from 'lucide-react'
-import { refineTranscript } from '../../lib/transcriptRefinement'
+import { refineTranscriptDetailed } from '../../lib/transcriptRefinement'
 import { transcribeAudio } from '../../lib/voiceTranscription'
 import { createInsertGuard } from '../../lib/voiceInsertGuard'
 import { createFinalizationWatchdog, createVoiceTiming, logVoiceTiming } from '../../lib/voiceTiming'
@@ -178,13 +178,15 @@ const VoiceNote: React.FC<VoiceNoteProps> = ({ onTranscribed, disabled, onReques
     }
     rawTranscriptRef.current = original
     setMessage('Refining your notes…')
-    const refined = await refineTranscript(original, { onTiming: logVoiceTiming })
+    const result = await refineTranscriptDetailed(original, { onTiming: logVoiceTiming })
     if (timing) logVoiceTiming(timing.mark('cleanup'))
     if (!insertGuardRef.current.markInserted()) return
-    refinedRef.current = refined || original
+    refinedRef.current = result.text || original
     clearAudioUrl()
     setStateBoth('completed')
-    setMessage('Added to your notes.')
+    setMessage(result.fallback
+      ? 'Added to your notes. Original transcript kept — cleanup was unavailable.'
+      : 'Added to your notes.')
     onTranscribed(refinedRef.current)
     if (timing) {
       logVoiceTiming(timing.mark('insert'))
