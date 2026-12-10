@@ -1,10 +1,29 @@
 import { create } from 'zustand'
 import { initialTrades, type Trade } from '../data/trades'
+import { getAuthSession, getSession, subscribeSession } from '../lib/session'
+import { isEmailVerified } from '../lib/auth/helpers'
+import { getStorageScope, scopeEq, scopeKey, type StorageScope } from '../lib/storageScope'
 import { deriveTitle, migratedEntryId, journalPlainText, type JournalEntry, type JournalSection } from '../data/journal'
 import { defaultShellFilters, loadDatePrefs, type ShellFilters } from './shellFilters'
 import { withDerivedPnl } from '../lib/pnl'
 import { trackEvent } from '../lib/analytics/track'
 import type { CurrencyCode } from '../lib/positionCalculator/types'
+import { isStagingWriteTarget } from '../lib/sync/guards'
+import { syncUserSettingsFromRemote } from '../lib/sync/userSettingsSync'
+import { recordDiagnosticEvent } from '../lib/sync/diagnosticEvents'
+import { mergeRemotePortfoliosIntoLocal, pullRemotePortfolios } from '../lib/sync/portfolioSync'
+import { mergeRemoteTradesIntoLocal, pullRemoteTrades } from '../lib/sync/tradeSync'
+import { mergeRemoteJournalEntriesIntoLocal, pullRemoteJournalEntries } from '../lib/sync/journalSync'
+import { pullRemoteGoals, pullRemoteReminderLists, pullRemoteReminderItems, pullRemoteExperiments, pullRemoteWeeklyReviews, pullRemoteNotifications, mergeBySourceLocalId } from '../lib/sync/remainingEntitySync'
+// All remote mutations now run through tracked wrappers: observable sync status + bounded retry.
+import { pushLocalUserSettings, deleteRemotePortfolio, pushPortfolio, deleteRemoteTrade, pushTrade, deleteRemoteJournalEntry, pushJournalEntry, pushGoal, deleteRemoteGoal, pushReminderList, deleteRemoteReminderList, pushReminderItem, deleteRemoteReminderItem, pushExperiment, deleteRemoteExperiment, pushWeeklyReview, deleteRemoteWeeklyReview, pushNotification, deleteRemoteNotification } from '../lib/sync/trackedSync'
+import { clearSyncRecordsExceptUser } from '../lib/sync/syncStatus'
+import { replayOutboxForUser } from '../lib/sync/trackedSync'
+import { registerImageReferenceChecker, getImageReferences, registerImageDeletionHook } from '../lib/sync/imageDeletionHooks'
+import { registerImageDeletionIntegration } from '../lib/sync/imageSync'
+import { syncImagesForEntry, pushTrackedImageDelete } from '../lib/sync/imageSync'
+import { checkSyncConflict, getConflictResolvers, recordConflict, registerConflictResolvers, resolveConflictRecord, type ConflictRecord } from '../lib/sync/conflictStore'
+import { markResolved } from '../lib/sync/syncStatus'
 import {
   canTransition as canTransitionExperiment,
   nextEdgeId,
@@ -66,12 +85,31 @@ const loadStored = <T,>(key: string, fallback: T): T => {
   }
 }
 
+const DIAG_PREFIX = '[MONOVISE-TRADE-IMAGE-DIAG]'
+const recordTradeImageDiag = (event: string, details: Record<string, unknown>) => {
+  try { console.log(`${DIAG_PREFIX} ${event}`, JSON.stringify(details)) } catch { /* ignore */ }
+  recordDiagnosticEvent(event, details)
+}
+
 const persist = (key: string, value: unknown): void => {
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {
     // Storage unavailable — settings simply won't persist.
   }
+}
+
+const diagTradeError = (err: unknown): string => {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  if (err && typeof err === 'object' && typeof (err as any).message === 'string') return (err as any).message
+  return 'Unknown error'
+}
+
+/** D1 (B3): unverified authenticated users are read-only at UI/store level. */
+const allowWrite = (): boolean => {
+  if (getSession() !== 'active') return true
+  return isEmailVerified(getAuthSession())
 }
 
 export interface PortfolioAccount {
@@ -220,7 +258,7 @@ interface TradeStore {
   addJournalEntry: (entry: Omit<JournalEntry, 'id' | 'createdAt' | 'updatedAt'>) => JournalEntry
   updateJournalEntry: (id: string, updates: Partial<Omit<JournalEntry, 'id' | 'createdAt'>>) => void
   deleteJournalEntry: (id: string) => void
-  addTrade: (trade: Omit<Trade, 'id'>) => void
+  addTrade: (trade: Omit<Trade, 'id'> & { id?: string }) => string
   updateTrade: (id: string, updates: Partial<Trade>) => void
   deleteTrade: (id: string) => void
   selectedTrade: Trade | null
@@ -256,6 +294,7 @@ interface TradeStore {
   deleteReview: (id: string) => boolean
   reminderLists: ReminderList[]
   addReminderList: (name: string) => ReminderList | null
+  deleteReminderList: (listId: string) => void
   addReminder: (listId: string, text: string) => void
   deleteReminder: (listId: string, itemId: string) => void
   toggleReminder: (listId: string, itemId: string) => void
@@ -307,6 +346,12 @@ interface TradeStore {
   presets: ManualPreset[]
   savePreset: (name: string, values: Record<string, string>) => void
   deletePreset: (id: string) => void
+  /** B5: active local-storage identity scope for persisted user data. */
+  storageScope: StorageScope
+  /** B5: true once store state has been hydrated for the active scope. */
+  storageReady: boolean
+  /** B5: scope-generation token to prevent stale async/hydration races. */
+  storageScopeGeneration: number
 }
 
 const initialNotifications: Notification[] = [
@@ -356,9 +401,9 @@ export interface ManualPreset {
 
 const PRESETS_KEY = 'nativjournal:manualPresets'
 
-const loadPresets = (): ManualPreset[] => {
+const loadPresets = (key: string = PRESETS_KEY): ManualPreset[] => {
   try {
-    const raw = localStorage.getItem(PRESETS_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return []
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -368,9 +413,9 @@ const loadPresets = (): ManualPreset[] => {
   }
 }
 
-const persistPresets = (presets: ManualPreset[]): void => {
+const persistPresets = (key: string, presets: ManualPreset[]): void => {
   try {
-    localStorage.setItem(PRESETS_KEY, JSON.stringify(presets))
+    localStorage.setItem(key, JSON.stringify(presets))
   } catch {
     // Storage unavailable — presets stay for this session only.
   }
@@ -524,9 +569,9 @@ const sanitiseJournalEntries = (raw: unknown): JournalEntry[] => {
 
 /** Snapshot persisted to localStorage. Screenshot blob URLs die with the
  *  session, so images are stripped — everything else round-trips exactly. */
-const loadPersistedData = (): PersistedData | null => {
+const loadPersistedData = (key: string = DATA_KEY): PersistedData | null => {
   try {
-    const raw = localStorage.getItem(DATA_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<PersistedData>
     if (
@@ -543,9 +588,28 @@ const loadPersistedData = (): PersistedData | null => {
       // the default. Never rewrites a saved balance.
       startingBalance: normalizeStartingBalance(p.startingBalance) ?? DEFAULT_STARTING_BALANCE,
     }))
+    const sanitiseTradeImages = (imgs: unknown): Trade['images'] | undefined => {
+      if (!Array.isArray(imgs)) return undefined
+      const out: Array<any> = []
+      for (const img of imgs) {
+        if (img && typeof img === 'object' && typeof (img as any).id === 'string') {
+          out.push({
+            id: (img as any).id,
+            name: typeof (img as any).name === 'string' ? (img as any).name : 'image',
+            mime: typeof (img as any).mime === 'string' ? (img as any).mime : 'application/octet-stream',
+            size: typeof (img as any).size === 'number' && Number.isFinite((img as any).size) ? (img as any).size : 0,
+          })
+        } else if (typeof img === 'string' && img) {
+          // Keep legacy URL references (including unrecoverable blob/data) — do not silently discard.
+          out.push(img)
+        }
+      }
+      return out.length > 0 ? out : undefined
+    }
+    const trades = (parsed.trades as Trade[]).map(t => ({ ...t, images: sanitiseTradeImages((t as any).images) }))
     const lists = Array.isArray(parsed.reminderLists) ? parsed.reminderLists : []
     return {
-      trades: parsed.trades,
+      trades,
       portfolios,
       alerts: parsed.alerts,
       notifications: parsed.notifications.slice(0, 50),
@@ -568,7 +632,18 @@ const loadPersistedData = (): PersistedData | null => {
   }
 }
 
-const persistedData = typeof localStorage !== 'undefined' ? loadPersistedData() : null
+const initialScope: StorageScope = typeof window === 'undefined' ? { kind: 'anonymous' } : getStorageScope()
+const persistedData = typeof localStorage !== 'undefined' ? loadPersistedData(scopeKey(DATA_KEY, initialScope)) : null
+let activeScope: StorageScope = initialScope
+let scopeGeneration = 0
+let hydrating = false
+const scopedKeys = (scope: StorageScope) => ({
+  data: scopeKey(DATA_KEY, scope),
+  user: scopeKey(USER_KEY, scope),
+  settings: scopeKey(SETTINGS_KEY, scope),
+  presets: scopeKey(PRESETS_KEY, scope),
+})
+
 
 /** Monotonic suffix so bulk imports in the same millisecond still get unique ids. */
 let tradeIdCounter = 0
@@ -584,20 +659,27 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
   trades: (persistedData?.trades ?? initialTrades).map(withDerivedPnl),
   journalEntries: persistedData?.journalEntries ?? migrateJournalEntries([], initialTrades),
   addJournalEntry: (entry) => {
+    if (!allowWrite()) { const now = new Date().toISOString(); return { ...entry, id: '', title: entry.title || '', content: entry.content, tags: entry.tags || [], section: entry.section, images: entry.images || [], createdAt: now, updatedAt: now } as JournalEntry }
     const now = new Date().toISOString()
     const next: JournalEntry = { ...entry, id: nextTradeId(), createdAt: now, updatedAt: now }
     set((state) => ({ journalEntries: [next, ...state.journalEntries] }))
     trackEvent('journal_entry_created')
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) { void pushJournalEntry(next as any).then((res: any) => { if (res?.ok) { void syncImagesForEntry('journal', next.id, next.images ?? []) } }).catch(() => {}) }
     return next
   },
-  updateJournalEntry: (id, updates) => set((state) => ({
+  updateJournalEntry: (id, updates) => { if (!allowWrite()) return; set((state) => ({
     journalEntries: state.journalEntries.map(e =>
       e.id === id ? { ...e, ...updates, updatedAt: new Date().toISOString() } : e),
-  })),
-  deleteJournalEntry: (id) => set((state) => ({
+  }));
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) { const e = useTradeStore.getState().journalEntries.find(x => x.id === id); if (e) { void pushJournalEntry(e as any).then((res: any) => { if (res?.ok) { void syncImagesForEntry('journal', e.id, e.images ?? []) } }).catch(() => {}) } }
+  },
+  deleteJournalEntry: (id) => { if (!allowWrite()) return; set((state) => ({
     journalEntries: state.journalEntries.filter(e => e.id !== id),
-  })),
+  }));
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void deleteRemoteJournalEntry(id).catch(() => {})
+  },
   addTrade: (trade) => {
+    if (!allowWrite()) return ''
     // Phase 5 §6: alert evaluation moved out of addTrade into the crossing
     // engine (`src/lib/alertEngine.ts`), driven by `useAlertEngine`. The old
     // code here compared `entryPrice >= alert.price`, which is an inequality
@@ -606,21 +688,49 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
     // so alerts are untouched here and the trade is simply added.
     // Phase 3: the central service owns pnl/pnlPercent; flow-level formulas
     // are advisory previews only and never the stored truth.
-    const newTrade = withDerivedPnl({ ...trade, id: nextTradeId() })
+    const newTrade = withDerivedPnl({ ...trade, id: trade.id ?? nextTradeId() })
     set((state) => ({ trades: [newTrade, ...state.trades] }))
     // Phase 4: one product event per real trade creation (manual, CSV,
     // broker-sync or screenshot — all are honestly "a trade was created").
     trackEvent('trade_created')
+    recordTradeImageDiag('addTrade_called', { tradeId: newTrade.id, imageCount: (newTrade.images ?? []).length, scopeKind: activeScope.kind })
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) {
+      void pushTrade(newTrade as any).then((res: any) => {
+        recordTradeImageDiag('pushTrade_result', { tradeId: newTrade.id, ok: !!res?.ok, action: res?.action, error: res?.error ?? null, remoteId: res?.remoteId ?? null })
+        if (res?.ok) { void syncImagesForEntry('trade', newTrade.id, newTrade.images ?? []) }
+      }).catch((err: any) => {
+        recordTradeImageDiag('pushTrade_exception', { tradeId: newTrade.id, error: diagTradeError(err) })
+      })
+    } else {
+      recordTradeImageDiag('addTrade_sync_skipped', { tradeId: newTrade.id, reason: activeScope.kind !== 'user' ? 'not_user_scope' : 'not_staging_target' })
+    }
+    return newTrade.id
   },
-  updateTrade: (id, updates) => set((state) => ({
+  updateTrade: (id, updates) => { if (!allowWrite()) return; set((state) => ({
     trades: state.trades.map((t) => (t.id === id ? withDerivedPnl({ ...t, ...updates }) : t)),
-  })),
+  }));
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) {
+      const t = useTradeStore.getState().trades.find(x => x.id === id)
+      if (t) { void pushTrade(t as any).then((res: any) => {
+        recordTradeImageDiag('updateTrade_pushTrade_result', { tradeId: id, ok: !!res?.ok, action: res?.action, error: res?.error ?? null, remoteId: res?.remoteId ?? null })
+        if (res?.ok) { void syncImagesForEntry('trade', t.id, t.images ?? []) }
+      }).catch((err: any) => {
+        recordTradeImageDiag('updateTrade_pushTrade_exception', { tradeId: id, error: diagTradeError(err) })
+      }) }
+    } else {
+      recordTradeImageDiag('updateTrade_sync_skipped', { tradeId: id, reason: activeScope.kind !== 'user' ? 'not_user_scope' : 'not_staging_target' })
+    }
+  },
   deleteTrade: (id) => {
+    if (!allowWrite()) return
     set((state) => ({
       trades: state.trades.filter((t) => t.id !== id),
       selectedTrade: null,
     }))
     trackEvent('trade_deleted')
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) {
+      void deleteRemoteTrade(id).catch(() => {})
+    }
   },
   selectedTrade: null,
   setSelectedTrade: (trade) => set({ selectedTrade: trade }),
@@ -640,6 +750,7 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
     shellFilters: { ...defaultShellFilters, portfolio: state.settings.defaultPortfolio },
   })),
   portfolios: persistedData?.portfolios ?? initialPortfolios,  addPortfolio: (name, color, startingBalance, currency) => {
+    if (!allowWrite()) return null
     const trimmed = name.trim()
     if (!trimmed) return null
     let created: PortfolioAccount | null = null
@@ -658,6 +769,10 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       }
       return { portfolios: [...state.portfolios, created] }
     })
+    if (created && activeScope.kind === 'user' && isStagingWriteTarget()) {
+      const isDefault = useTradeStore.getState().settings.defaultPortfolio === created.name
+      void pushPortfolio(created, isDefault).catch(() => {})
+    }
     return created
   },
   renamePortfolio: (id, name, color, startingBalance, currency) => {
@@ -683,7 +798,7 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         state.settings.defaultPortfolio === oldName
           ? { ...state.settings, defaultPortfolio: trimmed }
           : state.settings
-      if (nextSettings !== state.settings) persist(SETTINGS_KEY, nextSettings)
+      if (nextSettings !== state.settings) persist(scopedKeys(activeScope).settings, nextSettings)
       return {
         portfolios: state.portfolios.map(p => (p.id === id
           ? {
@@ -707,6 +822,11 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         settings: nextSettings,
       }
     })
+    if (ok && activeScope.kind === 'user' && isStagingWriteTarget()) {
+      const s = useTradeStore.getState()
+      const p = s.portfolios.find(x => x.id === id)
+      if (p) void pushPortfolio(p, s.settings.defaultPortfolio === p.name).catch(() => {})
+    }
     return ok
   },
   deletePortfolio: (id) => {
@@ -722,7 +842,7 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         state.settings.defaultPortfolio === account.name
           ? { ...state.settings, defaultPortfolio: 'Default Portfolio' }
           : state.settings
-      if (nextSettings !== state.settings) persist(SETTINGS_KEY, nextSettings)
+      if (nextSettings !== state.settings) persist(scopedKeys(activeScope).settings, nextSettings)
       return {
         portfolios: state.portfolios.filter(p => p.id !== id),
         trades: state.trades.map(t =>
@@ -738,11 +858,21 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         settings: nextSettings,
       }
     })
+    if (id !== DEFAULT_PORTFOLIO_ID && activeScope.kind === 'user' && isStagingWriteTarget()) {
+      const exists = useTradeStore.getState().portfolios.some(p => p.id === id)
+      if (!exists) void deleteRemotePortfolio(id).catch(() => {})
+    }
     return moved
   },
-  updatePortfolio: (id, updates) => set((state) => ({
+  updatePortfolio: (id, updates) => { if (!allowWrite()) return; set((state) => ({
     portfolios: state.portfolios.map((p) => (p.id === id ? { ...p, ...updates } : p)),
-  })),
+  }));
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) {
+      const s = useTradeStore.getState()
+      const p = s.portfolios.find(x => x.id === id)
+      if (p) void pushPortfolio(p, s.settings.defaultPortfolio === p.name).catch(() => {})
+    }
+  },
   goals: persistedData?.goals ?? [],
   addGoal: (goal) => {
     if (!Number.isFinite(goal.target) || goal.target <= 0) return null
@@ -763,9 +893,11 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       ],
     }))
     trackEvent('goal_created')
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void pushGoal(created as any).catch(() => {})
     return created
   },
   updateGoal: (id, updates) => {
+    if (!allowWrite()) return false
     let ok = false
     set((state) => ({
       goals: state.goals.map(g => {
@@ -775,12 +907,14 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       }),
     }))
     if (ok) trackEvent('goal_updated')
+    if (ok && activeScope.kind === 'user' && isStagingWriteTarget()) { const g = useTradeStore.getState().goals.find(x=>x.id===id); if (g) void pushGoal(g as any).catch(()=>{}) }
     return ok
   },
   deleteGoal: (id) => {
     const exists = get().goals.some(g => g.id === id)
     if (!exists) return false
     set((state) => ({ goals: state.goals.filter(g => g.id !== id) }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void deleteRemoteGoal(id).catch(()=>{})
     return true
   },
   setGoalStatus: (id, status) => {
@@ -822,6 +956,7 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       history: [{ at: now, from: 'planned', to: 'planned' }],
     }
     set((state) => ({ experiments: [created, ...state.experiments] }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void pushExperiment(created as any).catch(() => {})
     return created
   },
   updateExperiment: (id, updates) => {
@@ -833,6 +968,7 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         return { ...e, ...updates, updatedAt: new Date().toISOString() }
       }),
     }))
+    if (ok && activeScope.kind === 'user' && isStagingWriteTarget()) { const e = useTradeStore.getState().experiments.find(x=>x.id===id); if (e) void pushExperiment(e as any).catch(()=>{}) }
     return ok
   },
   setExperimentStatus: (id, to, note) => {
@@ -846,7 +982,6 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
           ...e,
           status: to,
           updatedAt: now,
-          // Freezing the window on completion keeps later views stable.
           endDate: to === 'completed' ? (e.endDate ?? now.slice(0, 10)) : e.endDate,
           completedAt: to === 'completed' ? (e.completedAt ?? now) : e.completedAt,
           history: [...e.history, { at: now, from: e.status, to, ...(note ? { note } : {}) }],
@@ -854,12 +989,14 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         return next
       }),
     }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) { const e = useTradeStore.getState().experiments.find(x=>x.id===id); if (e) void pushExperiment(e as any).catch(()=>{}) }
     return true
   },
   deleteExperiment: (id) => {
     const exists = get().experiments.some(e => e.id === id)
     if (!exists) return false
     set((state) => ({ experiments: state.experiments.filter(e => e.id !== id) }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void deleteRemoteExperiment(id).catch(()=>{})
     return true
   },
   reviews: persistedData?.reviews ?? [],
@@ -873,6 +1010,7 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       updatedAt: now,
     }
     set((state) => ({ reviews: [created, ...state.reviews] }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void pushWeeklyReview(created as any).catch(() => {})
     return created
   },
   updateReview: (id, updates) => {
@@ -884,12 +1022,14 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
         return { ...r, ...updates, updatedAt: new Date().toISOString() }
       }),
     }))
+    if (ok && activeScope.kind === 'user' && isStagingWriteTarget()) { const r = useTradeStore.getState().reviews.find(x=>x.id===id); if (r) void pushWeeklyReview(r as any).catch(()=>{}) }
     return ok
   },
   deleteReview: (id) => {
     const exists = get().reviews.some(r => r.id === id)
     if (!exists) return false
     set((state) => ({ reviews: state.reviews.filter(r => r.id !== id) }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void deleteRemoteWeeklyReview(id).catch(()=>{})
     return true
   },
   reminderLists: persistedData?.reminderLists ?? initialReminderLists,
@@ -902,31 +1042,46 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       created = { id: Date.now().toString(), name: trimmed, items: [] }
       return { reminderLists: [...state.reminderLists, created] }
     })
+    if (created && activeScope.kind === 'user' && isStagingWriteTarget()) void pushReminderList(created as any).catch(() => {})
     return created
+  },
+  deleteReminderList: (listId) => {
+    set((state) => ({ reminderLists: state.reminderLists.filter((l) => l.id !== listId) }))
+    // Remote reminder_items cascade from their parent list; deleting the list is safe.
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void deleteRemoteReminderList(listId).catch(() => {})
   },
   addReminder: (listId, text) => {
     const trimmed = text.trim()
     if (!trimmed) return
+    let newItem: any = null
     set((state) => ({
+      reminderLists: state.reminderLists.map((l) => {
+        if (l.id !== listId) return l
+        newItem = { id: Date.now().toString(), text: trimmed, done: false }
+        return { ...l, items: [...l.items, newItem] }
+      }),
+    }))
+    if (newItem && activeScope.kind === 'user' && isStagingWriteTarget()) { void pushReminderList(useTradeStore.getState().reminderLists.find(l=>l.id===listId) as any).catch(()=>{}); void pushReminderItem(newItem, listId).catch(()=>{}) }
+  },
+  deleteReminder: (listId, itemId) => set((state) => {
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void deleteRemoteReminderItem(itemId).catch(()=>{})
+    return {
+      reminderLists: state.reminderLists.map((l) =>
+        l.id === listId ? { ...l, items: l.items.filter((i) => i.id !== itemId) } : l
+      ),
+    }
+  }),
+  toggleReminder: (listId, itemId) => set((state) => {
+    const next = {
       reminderLists: state.reminderLists.map((l) =>
         l.id === listId
-          ? { ...l, items: [...l.items, { id: Date.now().toString(), text: trimmed, done: false }] }
+          ? { ...l, items: l.items.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)) }
           : l
       ),
-    }))
-  },
-  deleteReminder: (listId, itemId) => set((state) => ({
-    reminderLists: state.reminderLists.map((l) =>
-      l.id === listId ? { ...l, items: l.items.filter((i) => i.id !== itemId) } : l
-    ),
-  })),
-  toggleReminder: (listId, itemId) => set((state) => ({
-    reminderLists: state.reminderLists.map((l) =>
-      l.id === listId
-        ? { ...l, items: l.items.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)) }
-        : l
-    ),
-  })),
+    }
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) { const item = next.reminderLists.find(l=>l.id===listId)?.items.find(i=>i.id===itemId); if (item) void pushReminderItem(item as any, listId).catch(()=>{}) }
+    return next
+  }),
   editReminder: (listId, itemId, text) => {
     const trimmed = text.trim()
     if (!trimmed) return
@@ -937,9 +1092,10 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
           : l
       ),
     }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) { const item = useTradeStore.getState().reminderLists.find(l=>l.id===listId)?.items.find(i=>i.id===itemId); if (item) void pushReminderItem(item as any, listId).catch(()=>{}) }
   },
-  moveReminder: (listId, itemId, toIndex) => set((state) => ({
-    reminderLists: state.reminderLists.map((l) => {
+  moveReminder: (listId, itemId, toIndex) => set((state) => {
+    const nextLists = state.reminderLists.map((l) => {
       if (l.id !== listId) return l
       const from = l.items.findIndex((i) => i.id === itemId)
       if (from < 0) return l
@@ -949,8 +1105,13 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
       const [moved] = items.splice(from, 1)
       items.splice(clamped, 0, moved)
       return { ...l, items }
-    }),
-  })),
+    })
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) {
+      const list = nextLists.find(l => l.id === listId)
+      if (list) list.items.forEach((i, position) => void pushReminderItem({ ...i, position } as any, listId).catch(() => {}))
+    }
+    return { reminderLists: nextLists }
+  }),
   alerts: persistedData?.alerts ?? [],  addAlert: (alert) => set((state) => ({
     alerts: [
       ...state.alerts,
@@ -1011,27 +1172,42 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
     }
   }),
   notifications: persistedData?.notifications ?? initialNotifications,
-  addNotification: (notification) => set((state) => ({
-    notifications: [{ ...notification, id: Date.now().toString() }, ...state.notifications],
-  })),
-  markNotificationRead: (id) => set((state) => ({
-    notifications: state.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
-  })),
-  markAllNotificationsRead: () => set((state) => ({
-    notifications: state.notifications.map((n) => ({ ...n, read: true })),
-  })),
-  clearNotifications: () => set({ notifications: [] }),
-  user: loadStored<UserProfile>(USER_KEY, defaultUser),
+  addNotification: (notification) => set((state) => {
+    const n = { ...notification, id: Date.now().toString() }
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void pushNotification(n as any).catch(() => {})
+    return { notifications: [n, ...state.notifications] }
+  }),
+  markNotificationRead: (id) => set((state) => {
+    const notifications = state.notifications.map((n) => (n.id === id ? { ...n, read: true } : n))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) { const n = notifications.find(x=>x.id===id); if (n) void pushNotification(n as any).catch(()=>{}) }
+    return { notifications }
+  }),
+  markAllNotificationsRead: () => set((state) => {
+    const notifications = state.notifications.map((n) => ({ ...n, read: true }))
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) notifications.forEach((n) => void pushNotification(n as any).catch(() => {}))
+    return { notifications }
+  }),
+  clearNotifications: () => {
+    const ids = useTradeStore.getState().notifications.map((n) => n.id)
+    set({ notifications: [] })
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) ids.forEach((id) => void deleteRemoteNotification(id).catch(() => {}))
+  },
+  user: loadStored<UserProfile>(scopeKey(USER_KEY, initialScope), defaultUser),
   setUser: (user) => {
-    persist(USER_KEY, user)
+    if (!allowWrite()) return
+    persist(scopedKeys(activeScope).user, user)
     set({ user })
   },
-  settings: loadStored<AppSettings>(SETTINGS_KEY, defaultSettings),
-  updateSettings: (patch) => set((state) => {
+  settings: loadStored<AppSettings>(scopeKey(SETTINGS_KEY, initialScope), defaultSettings),
+  updateSettings: (patch) => { if (!allowWrite()) return; set((state) => {
     const settings = { ...state.settings, ...patch }
-    persist(SETTINGS_KEY, settings)
+    persist(scopedKeys(activeScope).settings, settings)
+    // Phase 11: best-effort staging remote sync for authenticated verified users.
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) {
+      void pushLocalUserSettings(settings, undefined, useTradeStore.getState().presets).catch(() => { /* local remains source of truth */ })
+    }
     return { settings }
-  }),
+  }); },
   sidebarCollapsed: false,
   setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
   mobileMenuOpen: false,
@@ -1055,28 +1231,48 @@ export const useTradeStore = create<TradeStore>((set, get) => ({
   openLogTrade: (tab) => set(tab ? { logTradeOpen: true, logTradeTab: tab } : { logTradeOpen: true }),
   closeLogTrade: () => set({ logTradeOpen: false }),
   setLogTradeTab: (tab) => set({ logTradeTab: tab }),
-  presets: loadPresets(),
+  presets: loadPresets(scopeKey(PRESETS_KEY, initialScope)),
   savePreset: (name, values) => set(state => {
     const trimmed = name.trim()
     if (!trimmed) return state
     const preset: ManualPreset = { id: `preset-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, name: trimmed, values }
     const next = [...state.presets, preset]
-    persistPresets(next)
+    persistPresets(scopedKeys(activeScope).presets, next)
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void pushLocalUserSettings(useTradeStore.getState().settings, undefined, next).catch(() => {})
     return { presets: next }
   }),
-  deletePreset: (id) => set(state => {
+  deletePreset: (id) => { if (!allowWrite()) return; set(state => {
     const next = state.presets.filter(p => p.id !== id)
-    persistPresets(next)
+    persistPresets(scopedKeys(activeScope).presets, next)
+    if (activeScope.kind === 'user' && isStagingWriteTarget()) void pushLocalUserSettings(useTradeStore.getState().settings, undefined, next).catch(() => {})
     return { presets: next }
-  }),
+  }); },
+  storageScope: initialScope,
+  storageReady: true,
+  storageScopeGeneration: scopeGeneration,
 }))
 
 // Mirror the single source of truth to localStorage on every relevant change.
 // Images are session blob URLs and are stripped; notifications are capped.
+// B5: writes are scoped to the active storage identity and suppressed during hydration/scope switches.
 let lastSnapshot = ''
+let lastSnapshotScopeGen = -1
 useTradeStore.subscribe((state) => {
+  if (hydrating) return
   const snapshot = JSON.stringify({
-    trades: state.trades.map(t => (t.images && t.images.length > 0 ? { ...t, images: [] } : t)),
+    trades: state.trades.map(t => {
+      if (!t.images || t.images.length === 0) return t
+      const durable = t.images.filter((img: any) => {
+        if (img && typeof img === 'object' && typeof img.id === 'string') return true
+        if (typeof img === 'string') {
+          if (img.startsWith('data:') || img.startsWith('blob:')) return false
+          return true // keep http/other small URL references
+        }
+        return false
+      })
+      if (durable.length === t.images.length) return t
+      return { ...t, images: durable.length > 0 ? durable : undefined }
+    }),
     portfolios: state.portfolios,
     alerts: state.alerts,
     notifications: state.notifications.slice(0, 50),
@@ -1086,11 +1282,378 @@ useTradeStore.subscribe((state) => {
     experiments: state.experiments,
     reviews: state.reviews,
   })
-  if (snapshot === lastSnapshot) return
+  if (snapshot === lastSnapshot && lastSnapshotScopeGen === scopeGeneration) return
   lastSnapshot = snapshot
+  lastSnapshotScopeGen = scopeGeneration
   try {
-    localStorage.setItem(DATA_KEY, snapshot)
+    localStorage.setItem(scopedKeys(activeScope).data, snapshot)
   } catch {
     // Storage full or unavailable — the in-memory store keeps working.
   }
 })
+const scopeStateKey = (scope: StorageScope): string => scope.kind === 'anonymous' ? 'anon' : `user:${scope.userId}`
+
+const emptyDataForNewScope = () => ({
+  trades: [] as Trade[],
+  journalEntries: [] as JournalEntry[],
+  portfolios: initialPortfolios.map(p => ({ ...p })),
+  alerts: [] as PriceAlert[],
+  notifications: [] as Notification[],
+  goals: [] as ProfitGoal[],
+  reminderLists: initialReminderLists.map(l => ({ ...l, items: l.items.map(i => ({ ...i })) })),
+  experiments: [] as Experiment[],
+  reviews: [] as WeeklyReview[],
+})
+
+const loadStateForScope = (scope: StorageScope) => {
+  const keys = scopedKeys(scope)
+  const data = typeof localStorage !== 'undefined' ? loadPersistedData(keys.data) : null
+  const base = emptyDataForNewScope()
+  return {
+    trades: (data?.trades ?? (scope.kind === 'anonymous' ? initialTrades : base.trades)).map(withDerivedPnl),
+    journalEntries: data?.journalEntries ?? (scope.kind === 'anonymous' ? migrateJournalEntries([], initialTrades) : base.journalEntries),
+    portfolios: data?.portfolios ?? base.portfolios,
+    alerts: data?.alerts ?? base.alerts,
+    notifications: data?.notifications ?? base.notifications,
+    goals: data?.goals ?? base.goals,
+    reminderLists: data?.reminderLists ?? base.reminderLists,
+    experiments: data?.experiments ?? base.experiments,
+    reviews: data?.reviews ?? base.reviews,
+    user: loadStored<UserProfile>(keys.user, defaultUser),
+    settings: loadStored<AppSettings>(keys.settings, defaultSettings),
+    presets: loadPresets(keys.presets),
+  }
+}
+
+const localStamp = (x: any): string | null => x?.updatedAt ?? x?.createdAt ?? x?.timestamp ?? null
+
+/** Preserve both versions when local AND remote changed since the last sync. */
+const preserveConflictedRemotes = (userId: string, entity: string, localList: any[], remoteRows: any[]): any[] => {
+  const safe: any[] = []
+  for (const r of remoteRows) {
+    const local = (localList as any[]).find((l) => l.id === r.source_local_id)
+    if (!local) { safe.push(r); continue }
+    if (checkSyncConflict(userId, entity, r.source_local_id, localStamp(local), r.updated_at ?? null)) {
+      const rec = recordConflict({ userId, entity, sourceLocalId: r.source_local_id, localUpdatedAt: localStamp(local), remoteUpdatedAt: r.updated_at ?? null, local, remote: r })
+      registerConflictResolvers(rec.id, {
+        applyLocal: () => { void pushConflictedLocal(entity, local) },
+        applyRemote: () => applyRemoteVersion(entity, r),
+        combine: () => applyCombinedVersion(entity, r, local),
+      })
+      continue
+    }
+    safe.push(r)
+  }
+  return safe
+}
+
+const pushConflictedLocal = (entity: string, item: any) => {
+  switch (entity) {
+    case 'portfolios': return pushPortfolio(item, false)
+    case 'trades': return pushTrade(item)
+    case 'journal': return pushJournalEntry(item)
+    case 'goals': return pushGoal(item)
+    case 'experiments': return pushExperiment(item)
+    case 'weekly_reviews': return pushWeeklyReview(item)
+    case 'notifications': return pushNotification(item)
+    case 'reminder_lists': return pushReminderList(item)
+    case 'reminder_items': return pushReminderItem(item, item.listId ?? '')
+    default: return Promise.resolve({ ok: false })
+  }
+}
+
+const applyRemoteVersion = (entity: string, remote: any) => {
+  const st = useTradeStore.getState()
+  const map = remoteMapFor(entity)
+  if (!map) return
+  const key = entityPluralKey(entity)
+  const next = mergeBySourceLocalId((st as any)[key] ?? [], [remote], map)
+  useTradeStore.setState({ [key]: next } as any)
+}
+
+const applyCombinedVersion = (entity: string, remote: any, local: any) => {
+  const mapped = remoteMapFor(entity)?.(remote, local) ?? local
+  const combined = { ...local, ...Object.fromEntries(Object.entries(mapped).filter(([, v]) => v !== undefined && v !== null && v !== '')) }
+  const st = useTradeStore.getState()
+  const key = entityPluralKey(entity)
+  const next = ((st as any)[key] as any[]).map((x) => x.id === combined.id ? combined : x)
+  useTradeStore.setState({ [key]: next } as any)
+  void pushConflictedLocal(entity, combined)
+}
+
+const entityPluralKey = (entity: string): string => ({ portfolios: 'portfolios', trades: 'trades', journal: 'journalEntries', goals: 'goals', experiments: 'experiments', weekly_reviews: 'reviews', notifications: 'notifications', reminder_lists: 'reminderLists' } as Record<string, string>)[entity] ?? entity
+
+/** UI entry point: works even after reload, when in-memory resolver closures are gone. */
+export const resolveConflictFromUI = (c: ConflictRecord, choice: 'local' | 'remote' | 'combine') => {
+  const handlers = getConflictResolvers(c.id)
+  if (choice === 'local') (handlers?.applyLocal ?? (() => void pushConflictedLocal(c.entity, c.local)))()
+  else if (choice === 'remote') (handlers?.applyRemote ?? (() => applyRemoteVersion(c.entity, c.remote)))()
+  else (handlers?.combine ?? (() => applyCombinedVersion(c.entity, c.remote, c.local)))()
+  resolveConflictRecord(c.userId, c.id, choice)
+  markResolved(c.userId, c.entity, c.sourceLocalId)
+}
+
+const remoteMapFor = (entity: string): ((r: any, l?: any) => any) | null => {
+  switch (entity) {
+    case 'goals': return (r, l) => ({ ...(l||{}), id: r.source_local_id, title: r.title, type: r.type, target: Number(r.target), startBalance: Number(r.start_balance ?? 0), status: r.status, startDate: r.start_date, endDate: r.end_date, completedAt: r.completed_at, createdAt: l?.createdAt ?? r.created_at })
+    case 'experiments': return (r, l) => { const c = r.baseline?._client ?? {}; return { ...(l||{}), id: r.source_local_id, name: r.name, description: r.description ?? '', hypothesis: c.hypothesis ?? l?.hypothesis ?? '', behaviorChange: c.behaviorChange ?? l?.behaviorChange ?? '', adherenceSignal: c.adherenceSignal ?? l?.adherenceSignal, baselineFrom: c.baselineFrom ?? l?.baselineFrom, baselineTo: c.baselineTo ?? l?.baselineTo, status: r.status ?? 'planned', portfolio: c.portfolio ?? 'all', targetTrades: r.target_trades, targetEndDate: r.target_end_date, startDate: r.start_date, endDate: r.end_date, completedAt: r.completed_at, createdAt: l?.createdAt ?? r.created_at, updatedAt: r.updated_at ?? l?.updatedAt, history: c.history?.length ? c.history : (l?.history ?? []), evaluationNotes: r.evaluation_notes ?? '', conclusion: r.conclusion ?? '' } }
+    case 'weekly_reviews': return (r, l) => ({ ...(l||{}), id: r.source_local_id, ...(r.snapshot ? { snapshot: r.snapshot } : {}), weekStart: r.week_start, weekEnd: r.week_end, notes: r.notes ?? '', createdAt: l?.createdAt ?? r.created_at, updatedAt: r.updated_at ?? l?.updatedAt })
+    case 'notifications': return (r, l) => ({ ...(l||{}), id: r.source_local_id, title: r.title, description: r.description ?? l?.description, type: r.type ?? 'info', read: Boolean(r.read), timestamp: r.event_at ?? r.created_at })
+    case 'portfolios': return (r, l) => mergeRemotePortfoliosIntoLocal([l ?? {} as any], [r])[0]
+    case 'trades': return (r, l) => mergeRemoteTradesIntoLocal([l ?? {} as any], [r])[0]
+    case 'journal': return (r, l) => mergeRemoteJournalEntriesIntoLocal([l ?? {} as any], [r])[0]
+    default: return null
+  }
+}
+
+/**
+ * B5: Switch persisted local storage identity and hydrate the matching state.
+ * Anonymous legacy data remains under existing keys. Authenticated data is isolated by Supabase user id.
+ * Prevents stale writes during hydration and resets in-memory state to avoid cross-account leakage.
+ */
+export const hydrateStorageScope = (scope: StorageScope): void => {
+  if (scopeEq(activeScope, scope) && useTradeStore.getState().storageReady) return
+  const gen = ++scopeGeneration
+  hydrating = true
+  // Account switch: drop other users' sync statuses and retry handlers before hydration.
+  clearSyncRecordsExceptUser(scope.kind === 'user' ? scope.userId : null)
+  try {
+    // Clear snapshot guard so the first write for the new scope is allowed if needed.
+    lastSnapshot = ''
+    lastSnapshotScopeGen = -1
+    const next = loadStateForScope(scope)
+    activeScope = scope
+    useTradeStore.setState({
+      ...next,
+      storageScope: scope,
+      storageReady: true,
+      storageScopeGeneration: gen,
+      // reset transient UI state to avoid leaking cross-account context
+      selectedTrade: null,
+      filter: 'all',
+      searchQuery: '',
+      shellFilters: defaultShellFilters,
+      sidebarCollapsed: false,
+      mobileMenuOpen: false,
+      journalEntryOpen: false,
+      journalEntrySection: 'post-trade',
+      journalEntryTarget: null,
+      journalEntryTradeId: null,
+      logTradeOpen: false,
+      logTradeTab: 'manual',
+    } as Partial<TradeStore>)
+    // Phase 11/12: best-effort remote pull for authenticated user scope.
+    if (scope.kind === 'user' && isStagingWriteTarget()) {
+      // Wave 3: replay durable pending operations for this user only (safe after reload/reconnect).
+      void replayOutboxForUser(scope.userId).catch(() => {})
+      void (async () => {
+        try {
+          const current = useTradeStore.getState()
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const res = await syncUserSettingsFromRemote(current.settings, undefined, current.presets)
+          if (res.ok && res.action === 'pulled') {
+            if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+            const latest = useTradeStore.getState()
+            if (JSON.stringify(latest.settings) === JSON.stringify(current.settings)) {
+              persist(scopedKeys(activeScope).settings, res.settings)
+              useTradeStore.setState({ settings: res.settings })
+            }
+            // User-created presets merge by stable id; system presets are never written remotely.
+            const mergedPresets = res.presets
+            if (JSON.stringify(mergedPresets) !== JSON.stringify(latest.presets)) {
+              persistPresets(scopedKeys(activeScope).presets, mergedPresets)
+              if (scopeGeneration === gen && scopeEq(activeScope, scope)) useTradeStore.setState({ presets: mergedPresets })
+            }
+          }
+        } catch { /* Local remains source of truth. */ }
+      })()
+      void (async () => {
+        try {
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const pulled = await pullRemotePortfolios()
+          if (!pulled.ok) return
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const latest = useTradeStore.getState()
+          const merged = mergeRemotePortfoliosIntoLocal(latest.portfolios, preserveConflictedRemotes(scope.userId, 'portfolios', latest.portfolios as any, pulled.rows as any) as any)
+          if (JSON.stringify(merged) !== JSON.stringify(latest.portfolios)) {
+            useTradeStore.setState({ portfolios: merged })
+          }
+          const remoteIds = new Set(pulled.rows.map(r => r.source_local_id).filter(Boolean))
+          const finalPortfolios = useTradeStore.getState().portfolios
+          for (const p of finalPortfolios) {
+            if (remoteIds.has(p.id)) continue
+            const isDefault = useTradeStore.getState().settings.defaultPortfolio === p.name
+            void pushPortfolio(p, isDefault).catch(() => {})
+          }
+        } catch { /* Local remains source of truth. */ }
+      })()
+      void (async () => {
+        try {
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const pulled = await pullRemoteTrades()
+          if (!pulled.ok) return
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const latest = useTradeStore.getState()
+          const merged = mergeRemoteTradesIntoLocal(latest.trades as any, preserveConflictedRemotes(scope.userId, 'trades', latest.trades as any, pulled.rows as any) as any) as any
+          if (JSON.stringify(merged) !== JSON.stringify(latest.trades)) {
+            useTradeStore.setState({ trades: merged })
+          }
+          const remoteIds = new Set(pulled.rows.map(r => r.source_local_id).filter(Boolean))
+          const finalTrades = useTradeStore.getState().trades
+          for (const t of finalTrades) {
+            if (remoteIds.has(t.id)) continue
+            void pushTrade(t as any).catch(() => {})
+          }
+        } catch { /* Local remains source of truth. */ }
+      })()
+      void (async () => {
+        try {
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const pulled = await pullRemoteJournalEntries()
+          if (!pulled.ok) return
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const latest = useTradeStore.getState()
+          const merged = mergeRemoteJournalEntriesIntoLocal(latest.journalEntries as any, preserveConflictedRemotes(scope.userId, 'journal', latest.journalEntries as any, pulled.rows as any) as any) as any
+          if (JSON.stringify(merged) !== JSON.stringify(latest.journalEntries)) {
+            useTradeStore.setState({ journalEntries: merged })
+          }
+          const remoteIds = new Set(pulled.rows.map((r: any) => r.source_local_id).filter(Boolean))
+          for (const e of useTradeStore.getState().journalEntries) {
+            if (remoteIds.has(e.id)) continue
+            void pushJournalEntry(e as any).catch(() => {})
+          }
+        } catch { /* Local remains source of truth. */ }
+      })()
+      void (async () => {
+        try {
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const [g, ex, rv, nl, rl, ri] = await Promise.all([pullRemoteGoals(), pullRemoteExperiments(), pullRemoteWeeklyReviews(), pullRemoteNotifications(), pullRemoteReminderLists(), pullRemoteReminderItems()])
+          if (scopeGeneration !== gen || !scopeEq(activeScope, scope)) return
+          const st = useTradeStore.getState()
+          if (g.ok && g.rows.length) {
+            const merged = mergeBySourceLocalId(st.goals as any, preserveConflictedRemotes(scope.userId, 'goals', st.goals as any, g.rows as any), remoteMapFor('goals')!)
+            if (JSON.stringify(merged) !== JSON.stringify(st.goals)) useTradeStore.setState({ goals: merged as any })
+          }
+          if (ex.ok && ex.rows.length) {
+            const merged = mergeBySourceLocalId(useTradeStore.getState().experiments as any, preserveConflictedRemotes(scope.userId, 'experiments', useTradeStore.getState().experiments as any, ex.rows as any), remoteMapFor('experiments')!)
+            if (JSON.stringify(merged) !== JSON.stringify(useTradeStore.getState().experiments)) useTradeStore.setState({ experiments: merged as any })
+          }
+          if (rv.ok && rv.rows.length) {
+            const merged = mergeBySourceLocalId(useTradeStore.getState().reviews as any, preserveConflictedRemotes(scope.userId, 'weekly_reviews', useTradeStore.getState().reviews as any, rv.rows as any), remoteMapFor('weekly_reviews')!)
+            if (JSON.stringify(merged) !== JSON.stringify(useTradeStore.getState().reviews)) useTradeStore.setState({ reviews: merged as any })
+          }
+          if (nl.ok && nl.rows.length) {
+            const merged = mergeBySourceLocalId(useTradeStore.getState().notifications as any, preserveConflictedRemotes(scope.userId, 'notifications', useTradeStore.getState().notifications as any, nl.rows as any), remoteMapFor('notifications')!)
+            if (JSON.stringify(merged) !== JSON.stringify(useTradeStore.getState().notifications)) useTradeStore.setState({ notifications: merged as any })
+          }
+          // Reminders: push-missing local only (full merge is complex); safe best-effort.
+          if (rl.ok) {
+            const remoteListIds = new Set((rl.rows as any[]).map(r=>r.source_local_id).filter(Boolean))
+            for (const l of useTradeStore.getState().reminderLists) { if (!remoteListIds.has(l.id)) void pushReminderList(l as any).catch(()=>{}) }
+          }
+          if (ri.ok) {
+            const remoteItemIds = new Set((ri.rows as any[]).map(r=>r.source_local_id).filter(Boolean))
+            for (const l of useTradeStore.getState().reminderLists) for (const i of l.items) { if (!remoteItemIds.has(i.id)) void pushReminderItem(i as any, l.id).catch(()=>{}) }
+          }
+        } catch { /* Local remains source of truth. */ }
+      })()
+    }
+  } finally {
+    hydrating = false
+  }
+}
+
+let storageIsolationInitialized = false
+let unsubscribeStorageIsolation: (() => void) | null = null
+
+const replayPendingForActiveUser = () => {
+  const scope = getStorageScope()
+  if (scope.kind === 'user' && isStagingWriteTarget()) void replayOutboxForUser(scope.userId).catch(() => {})
+}
+
+const desiredScopeFromSession = (): StorageScope => {
+  const state = getSession()
+  if (state === 'active') {
+    const userId = getAuthSession()?.user?.id
+    if (userId) return { kind: 'user', userId }
+  }
+  // loading: keep anonymous context non-authoritative, but app gate prevents showing protected content.
+  // signedout: anonymous legacy context.
+  return { kind: 'anonymous' }
+}
+
+/** B5: initialize storage isolation once and follow auth/session changes. */
+export const initStorageIsolation = (): (() => void) => {
+  if (storageIsolationInitialized) return () => {}
+  storageIsolationInitialized = true
+  const sync = () => {
+    const desired = desiredScopeFromSession()
+    // When session becomes active, switch to user scope immediately.
+    // When session is signed out, switch back to anonymous legacy scope.
+    // During loading, keep current scope (usually anonymous at boot) without exposing protected data.
+    if (getSession() === 'loading') return
+    if (!scopeEq(activeScope, desired) || !useTradeStore.getState().storageReady) {
+      hydrateStorageScope(desired)
+    }
+  }
+  // Sync immediately for current state (important if auth already resolved).
+  sync()
+  unsubscribeStorageIsolation = subscribeSession(sync)
+  // Network recovery: replay only the currently authenticated user's durable operations.
+  if (typeof window !== 'undefined') window.addEventListener('online', replayPendingForActiveUser)
+  return () => {
+    if (typeof window !== 'undefined') window.removeEventListener('online', replayPendingForActiveUser)
+    if (unsubscribeStorageIsolation) {
+      unsubscribeStorageIsolation()
+      unsubscribeStorageIsolation = null
+    }
+    storageIsolationInitialized = false
+  }
+}
+
+/** Test-only: reset storage isolation state. */
+export const _resetStorageIsolationForTests = (): void => {
+  if (unsubscribeStorageIsolation) {
+    unsubscribeStorageIsolation()
+    unsubscribeStorageIsolation = null
+  }
+  storageIsolationInitialized = false
+  hydrating = false
+  // reset to anonymous in-memory baseline for tests that expect clean store
+  activeScope = { kind: 'anonymous' }
+  scopeGeneration += 1
+  lastSnapshot = ''
+  lastSnapshotScopeGen = -1
+  try {
+    useTradeStore.setState({
+      ...emptyDataForNewScope(),
+      trades: initialTrades.map(withDerivedPnl),
+      journalEntries: migrateJournalEntries([], initialTrades),
+      user: { ...defaultUser },
+      settings: { ...defaultSettings },
+      presets: [],
+      storageScope: { kind: 'anonymous' },
+      storageReady: true,
+      storageScopeGeneration: scopeGeneration,
+      selectedTrade: null,
+      filter: 'all',
+      searchQuery: '',
+      shellFilters: defaultShellFilters,
+      sidebarCollapsed: false,
+      mobileMenuOpen: false,
+      journalEntryOpen: false,
+      journalEntrySection: 'post-trade',
+      journalEntryTarget: null,
+      journalEntryTradeId: null,
+      logTradeOpen: false,
+      logTradeTab: 'manual',
+    } as Partial<TradeStore>)
+  } catch {
+    // ignore
+  }
+}
+
+registerImageDeletionIntegration(() => ({
+  journal: new Set((useTradeStore.getState().journalEntries as any[] | []).flatMap((e) => e?.images ?? []).map((i) => i?.id).filter(Boolean)),
+  trade: new Set((useTradeStore.getState().trades as any[] | []).flatMap((t) => t?.images ?? []).map((i) => i?.id).filter(Boolean)),
+}))

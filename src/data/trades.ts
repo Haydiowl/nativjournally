@@ -26,7 +26,8 @@ export interface Trade {
   stopLoss?: number
   targets?: number[]
   confidence?: [number, number]
-  images?: string[]
+  /** Trade screenshots/images. Durable refs (preferred) or legacy URL strings. */
+  images?: Array<import('../lib/tradeImages').TradeImageRef | string>
   /** Entry time as HH:MM (24h). Absent on legacy/demo trades. */
   time?: string
   /** Leverage multiplier, when known. */

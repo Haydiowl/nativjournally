@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { X, ImagePlus, Bookmark, BookmarkPlus, Trash2, ChevronDown } from 'lucide-react'
+import { X, ImagePlus, Bookmark, BookmarkPlus, Trash2, ChevronDown, ImageOff } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useTradeStore } from '../../store/useTradeStore'
 import { useToast } from '../ui/Toast'
@@ -17,6 +17,7 @@ import { COMMON_MISTAKES, type ExecutionCriterionId, type PlanFollowed } from '.
 import { tradePortfolio } from '../../store/shellFilters'
 import { OrderRow, ImageItem, num } from './types'
 import { computeTradePnl } from '../../lib/pnl'
+import { getTradeImageDataUrl, isTradeImageRef, putTradeImageFile } from '../../lib/tradeImages'
 
 const inputClass =
   'w-full rounded-md border border-line bg-elevated px-3 py-2 text-sm text-gray-900 placeholder-gray-500 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500'
@@ -101,6 +102,34 @@ interface OrdersEditorProps {
   resetKey: number
   images: ImageItem[]
   onImagesChange: (v: ImageItem[]) => void
+  tradeId?: string
+}
+
+const TradeEditorImageThumb: React.FC<{ img: ImageItem }> = ({ img }) => {
+  const [src, setSrc] = useState(img.url)
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    if (img.url) { setSrc(img.url); setMissing(false); return () => { cancelled = true } }
+    if (img.id) {
+      void getTradeImageDataUrl(img.id).then((dataUrl) => {
+        if (cancelled) return
+        if (dataUrl) { setSrc(dataUrl); setMissing(false) }
+        else setMissing(true)
+      }).catch(() => { if (!cancelled) setMissing(true) })
+    } else if (img.isLegacy) {
+      setMissing(true)
+    }
+    return () => { cancelled = true }
+  }, [img.id, img.url, img.isLegacy])
+  if (missing || !src) {
+    return (
+      <div className="flex h-16 w-24 items-center justify-center bg-elevated text-gray-500">
+        <ImageOff className="h-4 w-4" />
+      </div>
+    )
+  }
+  return <img src={src} alt={img.name} className="h-16 w-24 object-cover" />
 }
 
 /**
@@ -137,6 +166,7 @@ const OrdersEditor: React.FC<OrdersEditorProps> = ({
   planChecks, onPlanChecksChange,
   notes, onNotesChange, resetKey,
   images, onImagesChange,
+  tradeId,
 }) => {
   const { trades, portfolios } = useApp()
   const toast = useToast()
@@ -234,7 +264,8 @@ const OrdersEditor: React.FC<OrdersEditorProps> = ({
   const pickTime = (v: string) => {
     if (!first) return
     const date = dateValue || new Date().toISOString().slice(0, 10)
-    onEntriesChange(entries.map((r, i) => (i === 0 ? { ...r, at: `${date}T${v}:00`, live: true } : r)))
+    const time = v || '12:00'
+    onEntriesChange(entries.map((r, i) => (i === 0 ? { ...r, at: `${date}T${time}:00`, live: true } : r)))
   }
 
   // Preview mirrors Log Trade: central P&L service so the strip matches what
@@ -304,8 +335,9 @@ const OrdersEditor: React.FC<OrdersEditorProps> = ({
     toast.addToast({ title: 'Preset saved', description: `“${saved}” is available on every Manual Entry`, variant: 'success' })
   }
 
-  const handleFiles = (files: FileList | null) => {
+  const handleFiles = async (files: FileList | null) => {
     if (!files) return
+    const next = [...images]
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) {
         toast.addToast({ title: 'Skipped file', description: `'${file.name}' is not an image`, variant: 'warning' })
@@ -315,14 +347,15 @@ const OrdersEditor: React.FC<OrdersEditorProps> = ({
         toast.addToast({ title: 'Skipped file', description: `'${file.name}' exceeds 5 MB`, variant: 'warning' })
         continue
       }
-      const reader = new FileReader()
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          onImagesChange([...images, { name: file.name, url: reader.result }])
-        }
+      try {
+        const ref = await putTradeImageFile(file, tradeId ?? 'pending')
+        const dataUrl = await getTradeImageDataUrl(ref.id)
+        next.push({ name: ref.name, url: dataUrl || '', id: ref.id, mime: ref.mime, size: ref.size })
+      } catch {
+        toast.addToast({ title: 'Image save failed', description: `'${file.name}' could not be saved. Please try again.`, variant: 'error' })
       }
-      reader.readAsDataURL(file)
     }
+    if (next.length !== images.length) onImagesChange(next)
     if (fileRef.current) fileRef.current.value = ''
   }
 
@@ -620,12 +653,12 @@ const OrdersEditor: React.FC<OrdersEditorProps> = ({
           <p className="mb-1.5 text-sm font-medium text-gray-700">Screenshots</p>
           {images.length > 0 && (
             <div className="mb-2 flex flex-wrap gap-2">
-              {images.map(img => (
-                <span key={img.url} className="relative overflow-hidden rounded-lg border border-line">
-                  <img src={img.url} alt={img.name} className="h-16 w-24 object-cover" />
+              {images.map((img, idx) => (
+                <span key={img.id ?? img.url ?? `img-${idx}`} className="relative overflow-hidden rounded-lg border border-line">
+                  <TradeEditorImageThumb img={img} />
                   <button
                     type="button"
-                    onClick={() => onImagesChange(images.filter(x => x.url !== img.url))}
+                    onClick={() => onImagesChange(images.filter((x, i) => (img.id ? x.id !== img.id : i !== idx)))}
                     aria-label={`Remove ${img.name}`}
                     className="absolute right-1 top-1 rounded-full bg-black/60 p-0.5 text-white hover:bg-black/80"
                   >

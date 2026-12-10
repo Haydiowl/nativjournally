@@ -1,18 +1,48 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { User, Mail, Shield, TrendingUp, Wallet, Target } from 'lucide-react'
+import { User, Mail, Shield, TrendingUp, Wallet, Target, CheckCircle2, AlertCircle } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import { useApp } from '../context/AppContext'
+import { useIdentity } from '../lib/auth/useIdentity'
+
+const isSafeAvatarUrl = (value: string | null | undefined): value is string => {
+  if (!value) return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+const initialsFor = (name: string): string => {
+  const trimmed = name.trim()
+  if (!trimmed) return 'U'
+  return trimmed.charAt(0).toUpperCase()
+}
 
 /**
  * Profile page reached from the sidebar account menu.
  *
- * Surfaces the existing stored user record plus read-only account totals so
- * the destination is a real, functional page rather than a dead link.
+ * Surfaces the authenticated account identity plus read-only trading totals.
+ * Trading records, portfolios, journals and other app data remain local to this browser.
  */
 const Profile: React.FC = () => {
   const navigate = useNavigate()
-  const { user, trades, portfolios, goals } = useApp()
+  const { trades, portfolios, goals } = useApp()
+  const identityState = useIdentity()
+  const [avatarError, setAvatarError] = useState(false)
+
+  const identity = identityState.status === 'ready' ? identityState.identity : null
+  const displayName = identity?.displayName ?? 'Account'
+  const displayEmail = identity?.email ?? 'Not available'
+  const showLoading = identityState.status === 'loading'
+  const showError = identityState.status === 'error'
+  const avatarUrl = !showLoading && !avatarError && isSafeAvatarUrl(identity?.avatarUrl) ? identity.avatarUrl : null
+
+  useEffect(() => {
+    setAvatarError(false)
+  }, [identity?.avatarUrl, identity?.userId, identityState.status])
 
   const closed = trades.filter(t => t.status === 'closed')
   const netPnl = Math.round(closed.reduce((s, t) => s + t.pnl, 0) * 100) / 100
@@ -42,19 +72,56 @@ const Profile: React.FC = () => {
 
       <div className="max-w-2xl">
         <div className="flex items-center gap-4 rounded-xl border border-line bg-elevated p-5">
-          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-600 text-xl font-bold text-white">
-            {user.name.charAt(0).toUpperCase()}
-          </span>
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt=""
+              aria-hidden="true"
+              className="h-14 w-14 shrink-0 rounded-full object-cover"
+              onError={() => setAvatarError(true)}
+              referrerPolicy="no-referrer"
+            />
+          ) : showLoading ? (
+            <span className="h-14 w-14 shrink-0 animate-pulse rounded-full bg-gray-200" aria-hidden="true" />
+          ) : (
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary-600 text-xl font-bold text-white">
+              {initialsFor(displayName)}
+            </span>
+          )}
           <div className="min-w-0">
-            <p className="text-base font-semibold text-gray-900">{user.name}</p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-500">
-              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-              {user.email}
-            </p>
-            <p className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-500">
-              <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-              {user.role} plan
-            </p>
+            {showLoading ? (
+              <>
+                <div className="h-5 w-40 animate-pulse rounded bg-gray-200" aria-hidden="true" />
+                <div className="mt-2 h-4 w-56 animate-pulse rounded bg-gray-100" aria-hidden="true" />
+                <div className="mt-2 h-4 w-32 animate-pulse rounded bg-gray-100" aria-hidden="true" />
+                <span className="sr-only">Loading account identity</span>
+              </>
+            ) : (
+              <>
+                <p className="text-base font-semibold text-gray-900">{displayName}</p>
+                <p className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-500">
+                  <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{displayEmail}</span>
+                </p>
+                <p className="mt-0.5 flex items-center gap-1.5 text-sm text-gray-500">
+                  {identity?.emailVerified ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-600" aria-hidden="true" />
+                  ) : (
+                    <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {identity?.emailVerified ? 'Email verified' : 'Email not verified'}
+                    {identity?.profileMissing ? ' · Profile details unavailable' : ''}
+                  </span>
+                </p>
+                {showError && (
+                  <p className="mt-1.5 flex items-center gap-1.5 text-xs text-amber-700">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Some account details could not be loaded.
+                  </p>
+                )}
+              </>
+            )}
           </div>
         </div>
 
@@ -70,7 +137,7 @@ const Profile: React.FC = () => {
 
         <p className="mt-4 flex items-center gap-1.5 text-xs text-gray-500">
           <User className="h-3.5 w-3.5" aria-hidden="true" />
-          Your profile is stored locally in this browser. Nothing is uploaded.
+          Account identity is managed by your sign-in. Trading records, journals, portfolios, and goals remain stored locally in this browser.
         </p>
       </div>
     </div>

@@ -2,9 +2,13 @@ import React from 'react'
 import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import VerificationBanner from './auth/VerificationBanner'
+import SyncStatusBar from './SyncStatusBar'
+import SyncConflictPanel from './SyncConflictPanel'
 import { useTradeStore } from '../store/useTradeStore'
 import LogTradeOverlay from './logtrade/LogTradeOverlay'
 import JournalEntryOverlay from './journal/JournalEntryOverlay'
+import TradeImageDiagnosticPanel from './dev/TradeImageDiagnosticPanel'
 import { trackEventOncePerSession } from '../lib/analytics/track'
 
 const Layout: React.FC = () => {
@@ -24,6 +28,9 @@ const Layout: React.FC = () => {
         ].join(' ')}
       >
         <Header />
+        <VerificationBanner />
+        <SyncStatusBar />
+        <SyncConflictPanel />
         <main className="flex-1 overflow-y-auto">
           {/* Phase 1 §3 — the single horizontal spacing system.
               Tightened from `p-4 lg:p-6` to a consistent, slightly tighter
@@ -42,6 +49,8 @@ const Layout: React.FC = () => {
       {/* Phase 1 §1: the single Journal entry dialog, likewise global, so the
           Dashboard "New Entry" action and the Journal page share one component. */}
       <JournalEntryOverlay />
+      {/* Temporary Day 4 diagnostic panel: dev-only trade image sync events. */}
+      <TradeImageDiagnosticPanel />
     </div>
   )
 }

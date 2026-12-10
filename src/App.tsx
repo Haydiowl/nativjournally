@@ -1,12 +1,22 @@
-import React, { Suspense, lazy, useSyncExternalStore } from 'react'
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import React, { Suspense, lazy, useEffect, useSyncExternalStore } from 'react'
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import ToastProvider from './components/ui/Toast'
 import { Spinner } from './components/ui/Loading'
-import { getSession, subscribeSession } from './lib/session'
+import { getAuthSession, getSession, subscribeSession } from './lib/session'
+import { AuthProvider } from './lib/auth/AuthProvider'
 import LandingPage from './landing/LandingPage'
+import { useTradeStore, hydrateStorageScope } from './store/useTradeStore'
 const SignInRoute = lazy(() => import('./landing/SignInRoute').then(m => ({ default: m.SignInRoute })))
+import { getIntendedDestination } from './lib/auth/redirects'
 import { PrivacyPage, TermsPage } from './landing/LegalPages'
+
+const SignUp = lazy(() => import('./pages/SignUp'))
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazy(() => import('./pages/ResetPassword'))
+const VerifyEmail = lazy(() => import('./pages/VerifyEmail'))
+const VerifyRecovery = lazy(() => import('./pages/VerifyRecovery'))
+const AuthCallback = lazy(() => import('./pages/AuthCallback'))
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Journal = lazy(() => import('./pages/Journal'))
@@ -48,45 +58,87 @@ const RouteFallback: React.FC = () => (
   </div>
 )
 
+const AuthLoading: React.FC = () => (
+  <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading session">
+    <Spinner size="lg" />
+  </div>
+)
+
+const StorageLoading: React.FC = () => (
+  <div className="flex min-h-screen items-center justify-center" role="status" aria-label="Loading account data">
+    <Spinner size="lg" />
+  </div>
+)
+
+const AuthenticatedStorageGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const storageScope = useTradeStore(s => s.storageScope)
+  const storageReady = useTradeStore(s => s.storageReady)
+  const userId = getAuthSession()?.user?.id ?? null
+  const readyForUser = storageReady && storageScope.kind === 'user' && !!userId && storageScope.userId === userId
+
+  useEffect(() => {
+    if (userId && !readyForUser) {
+      hydrateStorageScope({ kind: 'user', userId })
+    }
+  }, [userId, readyForUser])
+
+  if (!readyForUser) return <StorageLoading />
+  return <>{children}</>
+}
+
+const NavigateToSignIn: React.FC = () => {
+  const location = useLocation()
+  return <Navigate to="/signin" replace state={{ from: location }} />
+}
+
+const RedirectAuthenticatedFromAuthPage: React.FC = () => {
+  const location = useLocation()
+  return <Navigate to={getIntendedDestination(location)} replace />
+}
+
 const App: React.FC = () => {
-  // Correction Phase 1 §1 (kept): signed-out sessions never render the app
-  // shell or any protected route; the local data itself is left untouched.
+  // Session gate (B2): Supabase Auth is the source of truth. While resolving the
+  // initial session no authenticated content is rendered. Signed-out sessions
+  // never render the app shell or protected routes; local data is untouched.
   const session = useSyncExternalStore(subscribeSession, getSession)
-  // D2 routing plan: public routes render first and bypass the session gate,
-  // so a signed-out visitor can still see the landing page and its routes.
-  // Every authenticated route below is unchanged in behaviour; only the app
-  // index moved from `/` to `/dashboard`.
-  if (session === 'signedout') {
-    return (
+  return (
+    <AuthProvider>
       <BrowserRouter>
         <ToastProvider>
-          <Suspense fallback={<RouteFallback />}>
-            <Routes>
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/signin" element={<SignInRoute />} />
-              <Route path="/privacy" element={<PrivacyPage />} />
-              <Route path="/terms" element={<TermsPage />} />
-              {/* Signed-out deep link into the app: the gate screen */}
-              <Route path="*" element={<SignInRoute />} />
-            </Routes>
-          </Suspense>
-        </ToastProvider>
-      </BrowserRouter>
-    )
-  }
-  return (
-    <BrowserRouter>
-      <ToastProvider>
-        <Suspense fallback={<RouteFallback />}>
-          <Routes>
-          {/* Public routes (D2): landing, sign-in page, legal pages. Ranked
-              above the Layout wildcard for their exact paths, so `/`,
-              /privacy and /terms never fall through to the app shell. */}
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/signin" element={<SignInRoute />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="/" element={<Layout />}>
+          {session === 'loading' ? (
+            <AuthLoading />
+          ) : session === 'signedout' ? (
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/signin" element={<SignInRoute />} />
+                <Route path="/signup" element={<SignUp />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
+                <Route path="/verify-email" element={<VerifyEmail />} />
+                <Route path="/verify-recovery" element={<VerifyRecovery />} />
+                <Route path="/auth/callback" element={<AuthCallback />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                {/* Signed-out deep link into the app: capture intended destination */}
+                <Route path="*" element={<NavigateToSignIn />} />
+              </Routes>
+            </Suspense>
+          ) : (
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                {/* Public/auth routes accessible while authenticated */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/signin" element={<SignInRoute />} />
+                <Route path="/signup" element={<RedirectAuthenticatedFromAuthPage />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
+                <Route path="/verify-email" element={<VerifyEmail />} />
+                <Route path="/verify-recovery" element={<VerifyRecovery />} />
+                <Route path="/auth/callback" element={<AuthCallback />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="/" element={<AuthenticatedStorageGate><Layout /></AuthenticatedStorageGate>}>
             {/* App index moved from `/` to /dashboard (D2); `/` is now the
                 public landing page, so the app's own index is not used —
                 signed-in hits on `/` rank the landing route above this. */}
@@ -151,9 +203,11 @@ const App: React.FC = () => {
             />} />
           </Route>
           </Routes>
-        </Suspense>
-      </ToastProvider>
-    </BrowserRouter>
+            </Suspense>
+          )}
+        </ToastProvider>
+      </BrowserRouter>
+    </AuthProvider>
   )
 }
 

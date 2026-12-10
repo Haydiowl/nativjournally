@@ -1,19 +1,31 @@
 import React, { useSyncExternalStore } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import SignIn from '../pages/SignIn'
 import { getSession, subscribeSession } from '../lib/session'
+import { getIntendedDestination } from '../lib/auth/redirects'
 
-/**
- * Public route for the existing sign-in screen.
- *
- * The app's SignIn page normally renders inside the signed-out gate (no
- * router). Exposing it at /signin gives the landing page nav a real
- * destination without changing the session flow: once the local session flag
- * flips back to active, this wrapper redirects into the app at /dashboard.
- * No new auth logic — SignIn itself is untouched.
- */
+export { getIntendedDestination }
+
+/** Sign-in route. Active sessions redirect to intended destination/dashboard. */
 export const SignInRoute: React.FC = () => {
+  const location = useLocation()
   const session = useSyncExternalStore(subscribeSession, getSession)
-  if (session === 'active') return <Navigate to="/dashboard" replace />
+  if (session === 'loading') return null
+  if (session === 'active') return <Navigate to={getIntendedDestination(location)} replace />
   return <SignIn />
+}
+
+/** Redirect authenticated users away from sign-in/sign-up pages. */
+export const RedirectIfAuthenticated: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const location = useLocation()
+  const session = useSyncExternalStore(subscribeSession, getSession)
+  if (session === 'loading') return null
+  if (session === 'active') return <Navigate to={getIntendedDestination(location)} replace />
+  return <>{children}</>
+}
+
+/** Capture intended path and send signed-out users to sign-in. */
+export const NavigateToSignIn: React.FC = () => {
+  const location = useLocation()
+  return <Navigate to="/signin" replace state={{ from: location }} />
 }

@@ -171,7 +171,7 @@ const EntryEditorModal: React.FC<EntryEditorModalProps> = ({ isOpen, onClose, se
             <span className="text-sm font-medium text-gray-800">Content</span>
             <InfoHint content="Your writing is saved exactly as typed. A voice note is appended to whatever is already here — it never replaces it." />
           </div>
-          <VoiceNote onTranscribed={text => editorRef.current?.insertText(text)} />
+          <VoiceNote onTranscribed={text => editorRef.current?.insertText(text)} onRequestTyping={() => editorRef.current?.focus()} />
           <div className="mt-2">
             <JournalEditor
               ref={editorRef}

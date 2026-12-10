@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, UploadCloud, ImagePlus, Loader2, CheckCircle2, Check, AlertTriangle, X } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useToast } from '../ui/Toast'
+import { useTradeStore } from '../../store/useTradeStore'
+import { nextTradeId } from '../../store/useTradeStore'
 import DarkSelect from '../ui/DarkSelect'
 import PageHeader from '../PageHeader'
 import Button from '../ui/Button'
@@ -21,6 +23,7 @@ import {
 import { validateExtraction } from '../../lib/extractionValidation.js'
 import { defaultLogPortfolio, resolvePortfolioAccount } from '../../store/shellFilters'
 import InstrumentPicker from './InstrumentPicker'
+import { putTradeImageFile } from '../../lib/tradeImages'
 
 type Step = 'upload' | 'analyzing' | 'failed' | 'review' | 'success'
 
@@ -83,6 +86,7 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
   const exportedRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
   const busyRef = useRef(false)
+  const [saving, setSaving] = useState(false)
 
   const [step, setStep] = useState<Step>('upload')
   const [dragOver, setDragOver] = useState(false)
@@ -91,6 +95,7 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
   const [fileName, setFileName] = useState('')
   const [stage, setStage] = useState<ExtractionStage>('uploading')
   const [imageUrl, setImageUrl] = useState('')
+  const [fileObj, setFileObj] = useState<File | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [warnings, setWarnings] = useState<string[]>([])
@@ -135,6 +140,7 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
     abortRef.current = controller
     setFileError('')
     setFileName(file.name)
+    setFileObj(file)
     setStep('analyzing')
     setStage('uploading')
     setAnalysisError('')
@@ -232,8 +238,8 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
     return Number.isFinite(n) ? n : NaN
   }
 
-  const handleConfirm = () => {
-    if (!draft) return
+  const handleConfirm = async () => {
+    if (!draft || saving) return
     const errs: Record<string, string> = {}
     if (!draft.pair.trim()) errs.pair = 'Pair is required'
     if (!draft.direction) errs.direction = 'Select long or short'
@@ -271,9 +277,25 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
       })
       return
     }
-    exportedRef.current = true
-    addTrade(
-      detectionToTrade(
+
+    setSaving(true)
+    try {
+      const tradeId = nextTradeId()
+      let durableImage: { id: string; name: string; mime: string; size: number } | null = null
+      if (fileObj) {
+        durableImage = await putTradeImageFile(fileObj, tradeId)
+      } else if (imageUrl) {
+        try {
+          const blob = await (await fetch(imageUrl)).blob()
+          const file = new File([blob], fileName || 'screenshot.png', { type: blob.type || 'image/png' })
+          durableImage = await putTradeImageFile(file, tradeId)
+        } catch {
+          // If the original screenshot cannot be durably saved, do not create a trade with a false-success image state.
+          throw new Error('Image save failed')
+        }
+      }
+      exportedRef.current = true
+      const trade = detectionToTrade(
         {
           pair: draft.pair.trim().toUpperCase(),
           direction: draft.direction,
@@ -295,13 +317,26 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
         fileName || 'screenshot',
         account.id
       )
-    )
-    toast.addToast({
-      title: 'Trade created',
-      description: `${draft.pair.trim().toUpperCase()} saved from screenshot`,
-      variant: 'success',
-    })
-    setStep('success')
+      addTrade({
+        ...trade,
+        id: tradeId,
+        images: durableImage ? [durableImage] : undefined,
+      })
+      toast.addToast({
+        title: 'Trade created',
+        description: `${draft.pair.trim().toUpperCase()} saved from screenshot`,
+        variant: 'success',
+      })
+      setStep('success')
+    } catch {
+      toast.addToast({
+        title: 'Image save failed',
+        description: 'The screenshot could not be saved durably. Trade was not created.',
+        variant: 'error',
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
   const reset = () => {
@@ -309,6 +344,7 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
     // revoking here would break the still-mounted preview image.
     exportedRef.current = false
     setImageUrl('')
+    setFileObj(null)
     setDraft(null)
     setFileName('')
     setFileError('')
@@ -682,8 +718,8 @@ const ScreenshotImportFlow: React.FC<{ embedded?: boolean; onExit?: () => void }
                 <Button variant="default" size="sm" onClick={reset}>
                   Cancel
                 </Button>
-                <Button variant="primary" size="sm" onClick={handleConfirm} className="min-w-32">
-                  Confirm Trade
+                <Button variant="primary" size="sm" onClick={handleConfirm} className="min-w-32" disabled={saving}>
+                  {saving ? 'Saving...' : 'Confirm Trade'}
                 </Button>
               </div>
             </div>

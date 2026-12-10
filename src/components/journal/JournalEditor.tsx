@@ -1,6 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import DarkSelect from '../ui/DarkSelect'
 import { Bold, Italic, Underline, Link2, List, ListOrdered, ListChecks, RemoveFormatting } from 'lucide-react'
+import { appendParagraphHtml, caretAppendHtml, transcriptToParagraphHtml } from '../../lib/journalInsert'
 
 export interface JournalEditorHandle {
   /**
@@ -113,10 +114,7 @@ const JournalEditor = forwardRef<JournalEditorHandle, JournalEditorProps>(
       const clean = text.trim()
       if (!el || !clean) return
 
-      const paragraphs = clean.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
-      const html = paragraphs
-        .map(p => `<p>${p.replace(/\n/g, '<br>').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
-        .join('')
+      const html = transcriptToParagraphHtml(clean)
 
       const hasContent = currentText().length > 0
       if (!hasContent) {
@@ -130,11 +128,11 @@ const JournalEditor = forwardRef<JournalEditorHandle, JournalEditorProps>(
       // Content already exists — append after it. Never replace.
       const focusInside = el.contains(document.activeElement)
       if (focusInside) {
-        document.execCommand('insertHTML', false, `<br><br>${html}`)
+        document.execCommand('insertHTML', false, caretAppendHtml(html))
         emit()
         return
       }
-      el.innerHTML = `${el.innerHTML}${html}`
+      el.innerHTML = appendParagraphHtml(el.innerHTML, html)
       emit()
       // Keep the viewport where the user was working.
       const caret = el.lastElementChild

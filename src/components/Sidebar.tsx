@@ -22,8 +22,25 @@ import { signOut } from '../lib/session'
 import DarkSelect from './ui/DarkSelect'
 import { portfolioOptions, ALL_PORTFOLIOS } from '../store/shellFilters'
 import Tooltip from './ui/Tooltip'
+import { useIdentity } from '../lib/auth/useIdentity'
 
 type NavItem = { to: string; icon: React.ElementType; label: string; comingSoon?: boolean }
+
+const isSafeAvatarUrl = (value: string | null | undefined): value is string => {
+  if (!value) return false
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+const initialsFor = (name: string): string => {
+  const trimmed = name.trim()
+  if (!trimmed) return 'U'
+  return trimmed.charAt(0).toUpperCase()
+}
 
 /**
  * Phase 1 shell structure, matched to the FreeTradeJournal reference.
@@ -73,18 +90,29 @@ const Sidebar: React.FC = () => {
     setSidebarCollapsed,
     mobileMenuOpen,
     setMobileMenuOpen,
-    user,
     trades,
     portfolios,
     shellFilters,
     setShellFilters,
   } = useApp()
+  const identityState = useIdentity()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [avatarError, setAvatarError] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const profileTriggerRef = useRef<HTMLButtonElement>(null)
   const topTriggerRef = useRef<HTMLButtonElement>(null)
   /** Which trigger opened the menu — Escape returns focus to it. */
   const openerRef = useRef<'top' | 'profile' | null>(null)
+
+  const identity = identityState.status === 'ready' ? identityState.identity : null
+  const displayName = identity?.displayName ?? 'Account'
+  const displayEmail = identity?.email ?? 'Signed-in account'
+  const showLoading = identityState.status === 'loading'
+  const avatarUrl = !showLoading && !avatarError && isSafeAvatarUrl(identity?.avatarUrl) ? identity?.avatarUrl : null
+
+  useEffect(() => {
+    setAvatarError(false)
+  }, [identity?.avatarUrl, identity?.userId, identityState.status])
 
   // Close the profile menu when clicking outside the menu and both triggers,
   // or pressing Escape. Trigger clicks are excluded so they toggle cleanly —
@@ -257,6 +285,31 @@ const Sidebar: React.FC = () => {
     </button>
   )
 
+  const accountLabel = showLoading ? 'Account menu' : `Account menu for ${displayName}`
+
+  const avatarNode = (sizeClass: string, textClass: string) => {
+    if (avatarUrl) {
+      return (
+        <img
+          src={avatarUrl}
+          alt=""
+          aria-hidden="true"
+          className={`${sizeClass} shrink-0 rounded-full object-cover`}
+          onError={() => setAvatarError(true)}
+          referrerPolicy="no-referrer"
+        />
+      )
+    }
+    if (showLoading) {
+      return <span className={`${sizeClass} shrink-0 animate-pulse rounded-full bg-gray-200`} aria-hidden="true" />
+    }
+    return (
+      <span className={`flex ${sizeClass} shrink-0 items-center justify-center rounded-full bg-primary-600 ${textClass} font-semibold text-white`}>
+        {initialsFor(displayName)}
+      </span>
+    )
+  }
+
   return (
     <>
       {mobileMenuOpen && (
@@ -368,31 +421,38 @@ const Sidebar: React.FC = () => {
               })}
               {menuItem('Sign out', LogOut, () => {
                 closeMenu()
-                // Ends the local session — the app shell and every protected
-                // route become inaccessible. No trading data, portfolios,
-                // goals, journals, or settings are deleted.
-                if (!signOut()) {
-                  toast.addToast({
-                    title: 'Sign out failed',
-                    description: 'Your session could not be ended. Please try again.',
-                    variant: 'error',
-                  })
-                }
+                // Ends the session — the app shell and every protected route become
+                // inaccessible. No trading data, portfolios, goals, journals, or
+                // settings are deleted.
+                void (async () => {
+                  const ok = await signOut()
+                  if (!ok) {
+                    toast.addToast({
+                      title: 'Sign out failed',
+                      description: 'Your session could not be ended. Please try again.',
+                      variant: 'error',
+                    })
+                    return
+                  }
+                  // Fallback navigation: session state gate should transition to signed-out routes,
+                  // but ensure the user leaves protected UI promptly.
+                  navigate('/signin', { replace: true })
+                })()
               }, true)}
             </div>
           )}
-{sidebarCollapsed ? (
+          {sidebarCollapsed ? (
             // Collapsed: avatar only, still at the bottom, still opens the menu.
             <div className="flex justify-center">
               <button
                 type="button"
                 ref={profileTriggerRef}
                 onClick={() => { openerRef.current = 'profile'; setMenuOpen(o => !o); profileTriggerRef.current?.focus() }}
-                aria-label={`Account menu for ${user.name}`}
+                aria-label={accountLabel}
                 aria-expanded={menuOpen}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-600 text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-transparent text-sm font-semibold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
               >
-                {user.name.charAt(0).toUpperCase()}
+                {avatarNode('h-8 w-8', 'text-sm')}
               </button>
             </div>
           ) : (
@@ -400,16 +460,24 @@ const Sidebar: React.FC = () => {
               type="button"
               ref={profileTriggerRef}
               onClick={() => { openerRef.current = 'profile'; setMenuOpen(o => !o); profileTriggerRef.current?.focus() }}
-              aria-label={`Account menu for ${user.name}`}
+              aria-label={accountLabel}
               aria-expanded={menuOpen}
               className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary-600 text-sm font-semibold text-white">
-                {user.name.charAt(0).toUpperCase()}
-              </span>
+              {avatarNode('h-8 w-8', 'text-sm')}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-medium text-gray-900">{user.name}</span>
-                <span className="block truncate text-[11px] text-gray-500">{user.email}</span>
+                {showLoading ? (
+                  <>
+                    <span className="block h-3.5 w-24 animate-pulse rounded bg-gray-200" aria-hidden="true" />
+                    <span className="mt-1 block h-3 w-32 animate-pulse rounded bg-gray-100" aria-hidden="true" />
+                    <span className="sr-only">Loading account</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="block truncate text-[13px] font-medium text-gray-900">{displayName}</span>
+                    <span className="block truncate text-[11px] text-gray-500">{displayEmail}</span>
+                  </>
+                )}
               </span>
               <ChevronsUpDown className="h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
             </button>

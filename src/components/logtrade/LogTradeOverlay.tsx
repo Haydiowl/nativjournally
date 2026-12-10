@@ -1,35 +1,42 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { X, PenLine, FileUp, RefreshCw, FileSpreadsheet, ImagePlus } from 'lucide-react'
-import { useTradeStore, type LogTradeTab, type LogTradeImportTab } from '../../store/useTradeStore'
+import { useTradeStore, type LogTradeTab } from '../../store/useTradeStore'
 import ManualLogFlow from './ManualLogFlow'
-import CsvImportFlow from './CsvImportFlow'
-import ScreenshotImportFlow from './ScreenshotImportFlow'
-import BrokerSyncFlow from './BrokerSyncFlow'
+import EmptyState from '../ui/EmptyState'
 
 /**
  * Part 17: Log Trade opens as an overlay over whatever screen is active, so the
  * user never lands on an empty route.
  * Part 18/19: three top-level tabs — Manual Entry, Imports, Broker / Exchange
  * Sync — with Imports containing the CSV and Screenshot sub-flows.
+ *
+ * Phase 6 (Voice-First Journaling + Import Restrictions): only Manual Entry is
+ * currently available. The Imports and Broker / Exchange Sync methods are
+ * disabled and display "Coming soon". The underlying import implementations are
+ * intentionally left untouched for future re-enablement.
  */
 
-const TABS: Array<{ id: LogTradeTab; label: string; icon: typeof PenLine }> = [
+const TABS: Array<{ id: LogTradeTab; label: string; icon: typeof PenLine; disabled?: boolean }> = [
   { id: 'manual', label: 'Manual Entry', icon: PenLine },
-  { id: 'imports', label: 'Imports', icon: FileUp },
-  { id: 'broker', label: 'Broker / Exchange Sync', icon: RefreshCw },
+  { id: 'imports', label: 'Imports', icon: FileUp, disabled: true },
+  { id: 'broker', label: 'Broker / Exchange Sync', icon: RefreshCw, disabled: true },
 ]
 
-const IMPORT_TABS: Array<{ id: LogTradeImportTab; label: string; icon: typeof PenLine }> = [
-  { id: 'csv', label: 'CSV File Import', icon: FileSpreadsheet },
-  { id: 'screenshot', label: 'Chart Screenshot Import', icon: ImagePlus },
-]
+const ComingSoonPanel: React.FC<{ title: string; description: string; icon?: React.ReactNode }> = ({ title, description, icon }) => (
+  <div className="rounded-lg border border-gray-200 bg-elevated p-4">
+    <EmptyState
+      icon={icon}
+      title={title}
+      description={description}
+    />
+  </div>
+)
 
 const panelBase =
   'relative flex max-h-[90vh] w-full flex-col overflow-hidden border border-gray-200 bg-elevated shadow-[0_10px_15px_-3px_rgba(0,0,0,0.5),0_4px_6px_-4px_rgba(0,0,0,0.5)] animate-[scaleIn_150ms_ease-out] sm:rounded-lg'
 
 const LogTradeOverlay: React.FC = () => {
   const { logTradeOpen, logTradeTab, closeLogTrade, setLogTradeTab } = useTradeStore()
-  const [importTab, setImportTab] = useState<LogTradeImportTab>('csv')
   const onCloseRef = useRef(closeLogTrade)
   onCloseRef.current = closeLogTrade
 
@@ -86,12 +93,15 @@ const LogTradeOverlay: React.FC = () => {
                   aria-selected={active}
                   aria-controls={`log-trade-panel-${t.id}`}
                   onClick={() => setLogTradeTab(t.id)}
+                  disabled={t.disabled}
                   className={[
                     'inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors',
                     'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
                     active
                       ? 'border-primary-600 bg-primary-600/15 text-primary-400'
-                      : 'border-transparent text-gray-600 hover:bg-gray-200 hover:text-gray-900',
+                      : t.disabled
+                        ? 'border-transparent text-gray-400 opacity-60'
+                        : 'border-transparent text-gray-600 hover:bg-gray-200 hover:text-gray-900',
                   ].join(' ')}
                 >
                   <t.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -111,42 +121,31 @@ const LogTradeOverlay: React.FC = () => {
 
           {logTradeTab === 'imports' && (
             <div role="tabpanel" id="log-trade-panel-imports" aria-labelledby="log-trade-tab-imports">
-              <div role="tablist" aria-label="Import methods" className="mb-4 flex flex-wrap gap-1">
-                {IMPORT_TABS.map(t => {
-                  const active = importTab === t.id
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      aria-controls={`log-trade-import-${t.id}`}
-                      onClick={() => setImportTab(t.id)}
-                      className={[
-                        'inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors',
-                        'focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
-                        active
-                          ? 'border-primary-600 bg-primary-600/15 text-primary-400'
-                          : 'border-transparent text-gray-600 hover:bg-gray-200 hover:text-gray-900',
-                      ].join(' ')}
-                    >
-                      <t.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      {t.label}
-                    </button>
-                  )
-                })}
+              <div className="mb-4 flex flex-wrap gap-1" aria-hidden="true">
+                <span className="inline-flex items-center gap-2 rounded-md border border-transparent px-3 py-1.5 text-sm font-medium text-gray-400 opacity-60">
+                  <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  CSV File Import
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-md border border-transparent px-3 py-1.5 text-sm font-medium text-gray-400 opacity-60">
+                  <ImagePlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Chart Screenshot Import
+                </span>
               </div>
-              <div id={`log-trade-import-${importTab}`}>
-                {importTab === 'csv'
-                  ? <CsvImportFlow embedded onExit={closeLogTrade} />
-                  : <ScreenshotImportFlow embedded onExit={closeLogTrade} />}
-              </div>
+              <ComingSoonPanel
+                icon={<FileUp className="h-8 w-8" />}
+                title="Coming soon"
+                description="CSV file imports and chart screenshot imports are not available yet. Manual trade entry is the only supported method right now."
+              />
             </div>
           )}
 
           {logTradeTab === 'broker' && (
             <div role="tabpanel" id="log-trade-panel-broker" aria-labelledby="log-trade-tab-broker">
-              <BrokerSyncFlow embedded onExit={closeLogTrade} />
+              <ComingSoonPanel
+                icon={<RefreshCw className="h-8 w-8" />}
+                title="Coming soon"
+                description="Broker / exchange automatic sync is not available yet. Log manual trades in the Manual Entry tab instead."
+              />
             </div>
           )}
         </div>

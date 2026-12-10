@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Edit2, Trash2, SearchX, ChevronLeft, ChevronRight, Tags, AlertTriangle } from 'lucide-react'
+import { ArrowLeft, Edit2, Trash2, SearchX, ChevronLeft, ChevronRight, Tags, AlertTriangle, ImageOff } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useToast } from '../components/ui/Toast'
 import PageHeader from '../components/PageHeader'
@@ -11,9 +11,66 @@ import EmptyState from '../components/ui/EmptyState'
 import { stripHtml } from '../components/addtrade/types'
 import { rMultipleFor } from '../lib/pnl'
 import { EXECUTION_CRITERIA } from '../data/executionCriteria'
+import { classifyLegacyImageUrl, getTradeImageDataUrl, isTradeImageRef } from '../lib/tradeImages'
+import type { TradeImageRef } from '../lib/tradeImages'
 
 const money = (v: number, signed = false): string =>
   `${signed && v >= 0 ? '+' : ''}$${v.toFixed(2)}`
+
+type TradeImageValue = TradeImageRef | string
+
+const useResolvedTradeImageSrc = (image: TradeImageValue): { src: string | null; missing: boolean; legacy: boolean } => {
+  const [src, setSrc] = useState<string | null>(typeof image === 'string' ? image : null)
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    if (typeof image === 'string') {
+      const kind = classifyLegacyImageUrl(image)
+      setSrc(image)
+      setMissing(kind === 'blob') // blob URLs are typically unrecoverable after reload
+      return () => { cancelled = true }
+    }
+    setSrc(null)
+    setMissing(false)
+    void getTradeImageDataUrl(image.id).then((dataUrl) => {
+      if (cancelled) return
+      if (dataUrl) { setSrc(dataUrl); setMissing(false) }
+      else { setSrc(null); setMissing(true) }
+    }).catch(() => { if (!cancelled) { setSrc(null); setMissing(true) } })
+    return () => { cancelled = true }
+  }, [image])
+  return { src, missing, legacy: typeof image === 'string' }
+}
+
+const TradeImageThumb: React.FC<{ image: TradeImageValue; alt: string; className?: string; imgClassName?: string }> = ({ image, alt, className, imgClassName }) => {
+  const { src, missing } = useResolvedTradeImageSrc(image)
+  if (missing || !src) {
+    return (
+      <div className={className ?? 'flex h-32 w-full items-center justify-center bg-elevated text-gray-500'}>
+        <div className="flex flex-col items-center gap-1 px-2 text-center">
+          <ImageOff className="h-5 w-5" />
+          <span className="text-[11px]">Image unavailable</span>
+        </div>
+      </div>
+    )
+  }
+  return <img src={src} alt={alt} className={imgClassName ?? 'h-32 w-full object-cover'} />
+}
+
+const TradeLightboxImage: React.FC<{ image: TradeImageValue; alt: string }> = ({ image, alt }) => {
+  const { src, missing } = useResolvedTradeImageSrc(image)
+  if (missing || !src) {
+    return (
+      <div className="flex h-64 w-full items-center justify-center rounded-lg bg-elevated text-gray-500">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <ImageOff className="h-8 w-8" />
+          <span className="text-sm">Image unavailable or unrecoverable</span>
+        </div>
+      </div>
+    )
+  }
+  return <img src={src} alt={alt} className="max-h-[70vh] w-full rounded-lg object-contain" />
+}
 
 const TradeDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>()
@@ -54,7 +111,7 @@ const TradeDetails: React.FC = () => {
   // `pnl / |entry−SL|` mixed dollars with price units.
   const rMultiple = rMultipleFor(trade)
   const hasNotes = stripHtml(trade.notes).trim().length > 0
-  const images = trade.images ?? []
+  const images: TradeImageValue[] = (trade.images ?? []) as TradeImageValue[]
 
   const goJournalFiltered = (kind: 'tag' | 'strategy' | 'mistake', value: string) =>
     navigate('/journal', { state: { [kind]: value } })
@@ -171,18 +228,19 @@ const TradeDetails: React.FC = () => {
               </h2>
               <div className="mt-3 mb-3.5 h-px w-full bg-line/70" aria-hidden="true" />
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {images.map((url, i) => (
+                {images.map((img, i) => (
                   <button
-                    key={`${url}-${i}`}
+                    key={isTradeImageRef(img) ? img.id : `legacy-${i}-${String(img).slice(0, 24)}`}
                     type="button"
                     onClick={() => setLightbox(i)}
                     aria-label={`Open screenshot ${i + 1}`}
                     className="group overflow-hidden rounded-lg border border-line bg-elevated"
                   >
-                    <img
-                      src={url}
+                    <TradeImageThumb
+                      image={img}
                       alt={`${trade.symbol} screenshot ${i + 1}`}
-                      className="h-32 w-full object-cover transition-transform group-hover:scale-105"
+                      className="flex h-32 w-full items-center justify-center bg-elevated text-gray-500"
+                      imgClassName="h-32 w-full object-cover transition-transform group-hover:scale-105"
                     />
                   </button>
                 ))}
@@ -384,11 +442,7 @@ const TradeDetails: React.FC = () => {
         }
       >
         {lightbox !== null && images[lightbox] && (
-          <img
-            src={images[lightbox]}
-            alt={`${trade.symbol} screenshot ${lightbox + 1}`}
-            className="max-h-[70vh] w-full rounded-lg object-contain"
-          />
+          <TradeLightboxImage image={images[lightbox]} alt={`${trade.symbol} screenshot ${lightbox + 1}`} />
         )}
       </Modal>
     </div>

@@ -42,6 +42,37 @@ const isValidDate = (d: string): boolean => {
   return dt.toISOString().slice(0, 10) === d
 }
 
+/**
+ * Parse a trade entry timestamp into a Date for submission-time validation.
+ * Accepts "YYYY-MM-DD" (date-only trading day) and "YYYY-MM-DDTHH:MM[:SS]"
+ * (local trading time). Returns null for missing or unparseable values so
+ * callers surface a validation error instead of fabricating a fallback date.
+ */
+export const parseTradeEntryAt = (at: string | null | undefined): Date | null => {
+  if (!at) return null
+  const dateStr = at.slice(0, 10)
+  if (!DATE_RE.test(dateStr)) return null
+  const iso = /^\d{4}-\d{2}-\d{2}T/.test(at) ? at : `${dateStr}T00:00:00`
+  const parsed = new Date(iso)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+/**
+ * Compose a trade entry timestamp from a trading date (YYYY-MM-DD) and an
+ * optional entry time (HH:MM). An absent/empty optional time falls back to the
+ * documented default (12:00) so the composed timestamp is never malformed;
+ * invalid dates return null and must surface as validation errors.
+ */
+export const composeTradeEntryAt = (date: string | null | undefined, time?: string | null): string | null => {
+  if (!date) return null
+  const dateStr = date.slice(0, 10)
+  if (!DATE_RE.test(dateStr)) return null
+  const t = time && TIME_RE.test(time) ? time : '12:00'
+  const composed = `${dateStr}T${t}:00`
+  const parsed = new Date(composed)
+  return Number.isNaN(parsed.getTime()) ? null : composed
+}
+
 export interface TradeValidationContext {
   /** Registered portfolio names, for resolving `trade.portfolio`. */
   portfolioNames?: string[]

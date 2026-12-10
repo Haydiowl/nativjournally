@@ -1,5 +1,6 @@
 import type { Trade } from '../data/trades'
 import { normalizeSymbol, validateExtraction, type ExtractionLike, type ValidationIssue } from './extractionValidation.js'
+import { authedFetch, AuthSessionRequiredError, AccountBlockedError } from './auth/authedFetch'
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
@@ -358,7 +359,7 @@ export class ApiExtractionService implements ExtractionService {
       onStage('analyzing')
       let response: Response
       try {
-        response = await fetch('/api/extract-trade', {
+        response = await authedFetch('/api/extract-trade', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ image: imageDataUrl }),
@@ -366,6 +367,8 @@ export class ApiExtractionService implements ExtractionService {
         })
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') throw e
+        if (e instanceof AuthSessionRequiredError) throw e
+        if (e instanceof AccountBlockedError) throw e
         throw new Error('Cannot reach the analysis server. Check your connection and retry.')
       }
       throwIfAborted(opts?.signal)
@@ -389,7 +392,7 @@ export class ApiExtractionService implements ExtractionService {
         try {
           const crop = await buildPriceRegionCrop(file)
           if (crop) {
-            const vr = await fetch('/api/verify-trade-prices', {
+            const vr = await authedFetch('/api/verify-trade-prices', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ image: crop }),
@@ -548,6 +551,5 @@ export const detectionToTrade = (
     ...(d.timeframe ? { timeframe: d.timeframe } : {}),
     ...(d.stopLoss !== null && d.stopLoss > 0 ? { stopLoss: d.stopLoss } : {}),
     ...(d.takeProfit !== null && d.takeProfit > 0 ? { targets: [d.takeProfit] } : {}),
-    ...(d.imageUrl ? { images: [d.imageUrl] } : {}),
   }
 }

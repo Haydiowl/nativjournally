@@ -3,6 +3,12 @@ export type TradeTab = 'orders' | 'journal'
 export interface ImageItem {
   name: string
   url: string
+  /** Stable durable image ID when stored in IndexedDB. */
+  id?: string
+  mime?: string
+  size?: number
+  /** True for legacy URL references that could not be converted to durable records. */
+  isLegacy?: boolean
 }
 
 export interface OrderRow {
